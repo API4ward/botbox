@@ -35,7 +35,7 @@
 - 代码在 `/home/dev/project`。
 - 要推送到 GitHub，在项目的 Orca 终端里运行 `gh auth login`，只对这一个项目有效。用一个只能访问这一个仓库的 GitHub token 更安全。
 - `./box apt shop postgresql-client` 装 Ubuntu 软件，会重启项目。不要了就从 `projects/<name>/apt` 里删掉，再运行 `./box up`。
-- 装好了 pnpm、中文和 emoji 字体，还有 Playwright 1.66.1 用的 Chromium（`channel: "chrome"` 也是它）。别的 Playwright 版本，运行 `npx playwright install chromium`。直接运行 Chromium 要加 `--no-sandbox`。
+- 装好了 pnpm、中文和 emoji 字体，还有 Playwright 1.66.1 用的 Chromium（`channel: "chrome"` 也是它），以及处理 PDF 的 `pdftotext`、`pdfinfo` 和 `pdftoppm`。别的 Playwright 版本，运行 `npx playwright install chromium`。直接运行 Chromium 要加 `--no-sandbox`。
 - `./box allow shop 100.64.0.10:3306` 允许项目访问一个内网地址，末尾加 `off` 是取消。
 - Orca 插件在项目里用 `orca plugin` 管理。后台程序和钩子能用，面板不显示。插件能做项目里 AI 能做的一切，只装信得过的。
 - 用 `./box add` 建的项目，有了 opencode 登录就会有一个叫 `waiter` 的 bot，它接待来访者，去问别的 bot。`./box bot shop` 列出模版，`./box bot shop waiter` 在运行着的项目里建它。只想让它问其中几个 bot，就把名字写进 `~/.orca/bots/waiter/may-ask.txt`，一行一个。

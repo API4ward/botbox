@@ -35,7 +35,7 @@ Run every command in the botbox folder. `./box` alone prints them all. On Window
 - The code is in `/home/dev/project`.
 - To push to GitHub, run `gh auth login` in the project's Orca terminal. The login is only for this project. A GitHub token that can reach only this one repository is safer.
 - `./box apt shop postgresql-client` installs Ubuntu packages and restarts the project. To remove one, delete it from `projects/<name>/apt` and run `./box up`.
-- pnpm, Chinese and emoji fonts, and Chromium for Playwright 1.66.1 (also as `channel: "chrome"`) are installed. For another Playwright version, run `npx playwright install chromium`. Started directly, Chromium needs `--no-sandbox`.
+- pnpm, Chinese and emoji fonts, and Chromium for Playwright 1.66.1 (also as `channel: "chrome"`) are installed, and `pdftotext`, `pdfinfo` and `pdftoppm` for PDF files. For another Playwright version, run `npx playwright install chromium`. Started directly, Chromium needs `--no-sandbox`.
 - `./box allow shop 100.64.0.10:3306` lets the project reach one private address; add `off` to take that back.
 - Orca plugins are managed with `orca plugin` in the project. Their background programs and hooks work; their panels are not shown. A plugin can do whatever the project's AI can, so load only those you trust.
 - Every project made with `./box add` gets the bot `waiter` once there is an opencode login. It talks to visitors and asks the other bots. `./box bot shop` lists the templates, and `./box bot shop waiter` makes the bot in a running project. To let it ask only some bots, write their names into `~/.orca/bots/waiter/may-ask.txt`, one on each line.

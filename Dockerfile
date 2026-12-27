@@ -36,9 +36,10 @@ RUN case $TARGETARCH in arm64) a=arm64 sha=$OPENCODE_SHA_ARM64 ;; amd64) a=x64 s
 FROM base
 ARG CLAUDE CODEX PNPM PLAYWRIGHT
 ARG NPM_REGISTRY=https://registry.npmmirror.com BROWSER_MIRROR=https://cdn.npmmirror.com/binaries/playwright
+# poppler-data: without it pdftotext finds no text in Chinese, Japanese and Korean PDFs that do not contain their fonts.
 # The mirror can break off in the middle; the next try goes on with what is there.
 RUN apt-get update -qq && set -- iptables iproute2 e2fsprogs ca-certificates python3 \
-      git gh curl less procps openssh-client ripgrep jq unzip build-essential python3-venv libnss-myhostname xvfb libgtk-3-0t64 fonts-noto-cjk fonts-noto-color-emoji \
+      git gh curl less procps openssh-client ripgrep jq unzip build-essential python3-venv libnss-myhostname xvfb libgtk-3-0t64 fonts-noto-cjk fonts-noto-color-emoji poppler-utils poppler-data \
       libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 \
       libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
  && until DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >/dev/null; do n=$((n + 1)); [ $n -lt 6 ] || exit 1; done \

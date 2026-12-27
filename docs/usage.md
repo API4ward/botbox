@@ -10,7 +10,10 @@ Run every command in the botbox folder. `./box` alone prints them all. On Window
 ## Links
 
 - `add`, `import` and `link` print two links: `https://` or `http://` for a browser, `orca://` for the Orca desktop app. You need only one. Each link works once and is as good as a password. After that, the same browser opens the address in `./box ls`.
-- With Tailscale on this computer, the link also opens on your other Tailscale devices. This needs MagicDNS and HTTPS, which you turn on on the DNS page of Tailscale's admin console. The first time, Tailscale may want a permission; `box` prints the address for that. To do without Tailscale, set `BOX_SERVE=no`.
+- A link opens the project's Orca, with everything in it.
+- Without anything else, links open on this computer. For other devices there are two ways, both optional:
+  - **SSH**: run `ssh -L 18101:127.0.0.1:18101 <this computer>` on the other device and open the `http://127.0.0.1:18101` link there. The port is in `./box ls`. If this computer has Tailscale, make the link with `BOX_SERVE=no ./box link shop`.
+  - **Tailscale**: if this computer has it, `box` uses it, and the link also opens on your other Tailscale devices. This needs MagicDNS and HTTPS, which you turn on on the DNS page of Tailscale's admin console. The first time, Tailscale may want a permission; `box` prints the address for that. With `BOX_SERVE=no`, `box` does not use Tailscale.
 
 ## Creating projects
 
@@ -100,9 +103,10 @@ Run these commands in your own terminal. Do not send a token or key in a chat, a
 ./box port shop 8900 off
 ```
 
-- The service on port 8900 in the project is then at `127.0.0.1:8900` on this computer, and at the listed address on your Tailscale devices. The local network, the internet and other projects cannot reach it.
+- A service in a project can be reached only inside it, so several projects can use the same port. `ports` in a package opens nothing. Only `./box port` opens one.
+- The service on port 8900 in the project is then at `127.0.0.1:8900` on this computer. If you use Tailscale, it is also at the listed address on your Tailscale devices. The local network, the internet and other projects cannot reach it.
 - The service may listen on 127.0.0.1. Opening and closing restarts nothing. The setting stays until `off` or `./box rm`.
-- It is plain TCP, so a service sees the host name that was typed. No HTTPS is added; Tailscale itself encrypts.
+- It is plain TCP, so a service sees the host name that was typed. No HTTPS is added.
 - The number is the same on both sides, from 1024 up. Ports in use and 18101 to 18200 (for Orca) are refused.
 - A project restored from a backup has no open ports. This traffic does not count towards the project's limit.
 
@@ -115,7 +119,7 @@ Run these commands in your own terminal. Do not send a token or key in a chat, a
 ```
 
 - `state` is `running` (Orca answers), `starting` (the container runs, Orca does not answer yet), `stopped` (by you), `exited` (stopped by accident or missing; `./box up` repairs it) or `unfinished` (being created, or broken off). During a backup, an upgrade or a change of the disk, `exited` can appear for a moment.
-- `address` and `port` are for this computer. `url` is for your other Tailscale devices, without the pairing code, or `null`. It is the last known one, so it stays while Tailscale is off.
+- `address` and `port` are for this computer. `url` is for your other devices if you use Tailscale, without the pairing code; otherwise `null`. It is the last known one, so it stays while Tailscale is off.
 - `blocked` lists the limits that are used up this month and hold the project back now, with the names of `./box limit`: `claude`, `codex`, `opencode`, `traffic`, `cost`. For example `["cost"]`, or `[]` for none.
 - Without projects the list is empty. If Docker does not answer, the exit code is not 0 and standard output is empty.
 - It is fast enough to run every few seconds and waits for no other command. It contains no links, keys or accounts. `port` can be `null` for a moment while a project is created.
@@ -144,7 +148,7 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 |---|---|---|---|
 | Docker | Docker Desktop | Docker inside Ubuntu in WSL2 | Docker Engine |
 | Processor | Apple chip; Intel not tested | x86 | x86 or arm64; not tested yet |
-| Tailscale | Mac app | the one in Windows | the one of the system |
+| Tailscale (optional) | Mac app | the one in Windows | the one of the system |
 | After a restart | log in, open Docker Desktop | log in, WSL must start | by itself |
 
 The logins are in `accounts/`, which can be a link to another folder; `BOX_ACCOUNTS` chooses one too.
@@ -157,13 +161,13 @@ All projects share the memory and disk that Docker Desktop has; change them in i
 
 - After you log in to Windows, something must start WSL. Make a task in Task Scheduler that runs at logon and also keeps WSL open: `wsl.exe -d Ubuntu -u root -- sleep infinity`. On a laptop, turn off "Start the task only if the computer is on AC power". After `wsl --shutdown`, open Ubuntu once.
 - Ubuntu is one file on a Windows drive. It grows when needed and does not shrink, and the free space shown inside Ubuntu is wrong. `box` warns when less than 10 GB are left on the Windows drive. It looks at C; for another drive set `BOX_DRIVE=/mnt/d`.
-- `box` uses the Tailscale of Windows and changes only its own ports.
+- If Windows has Tailscale, `box` uses that one and changes only its own ports.
 
 ### Linux
 
 - Debian 12's own Docker is too old. Get Docker from https://docs.docker.com/engine/install/ there and on other distributions.
 - To use Tailscale, run `sudo tailscale set --operator=$USER` once.
-- On a server without a screen and without Tailscale, run `ssh -L 18101:127.0.0.1:18101 <server>` on your own computer and open the link there. The port is in `./box ls`.
+- On a server without a screen, open the link on your own computer [through SSH](#links).
 - Rootless Docker, Podman and Docker with user namespaces do not work, because disk limits need real mounts.
 
 ## Settings

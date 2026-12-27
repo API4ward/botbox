@@ -13,10 +13,10 @@ A `.box` file holds one or more bots, their code and what they need. `examples/f
 ./box check fruit-shop
 ```
 
-The project gets the name in the package, or the one you give. An unpacked folder works too. `./box check` checks a project again and first finishes what the import could not.
+The project gets the name in the package, or the one you give. Under different names, the same package can be imported several times. An unpacked folder works too. `./box check` checks a project again and first finishes what the import could not.
 
-1. Before anything is created, the import lists everything that is missing: values, logins, a name or port that is already taken, or [tools that cannot work in a project](#tools-with-headers). If a value is missing, it also shows the package's `env.example.yaml`.
-2. It copies the code, builds the image, opens the ports, makes the bots, runs the scripts and prints one line for each check. The project is usable if the result is `is ready to use`. Limits are the same as with `./box add`.
+1. Before anything is created, the import lists everything that is missing: values, logins, a name that is already taken, or [tools that cannot work in a project](#tools-with-headers). If a value is missing, it also shows the package's `env.example.yaml`.
+2. It copies the code, builds the image, makes the bots, runs the scripts and prints one line for each check. The project is usable if the result is `is ready to use`. Limits are the same as with `./box add`.
 3. If `init.sh` or `check.sh` fails, the project stays, you see the end of the output, and the exit code is not 0. Correct the problem and run `./box check`. It runs `init.sh` again only if it has never succeeded. Ctrl-C during an import leaves nothing behind.
 
 ### From an address
@@ -72,7 +72,7 @@ tar -czf fruit-shop.box -C fruit-shop .
 
 - `format`, `name` and `bots` are required. `format` is 1.
 - `bots` lists folders in `bots/`. If there is no such folder, the template with that name in botbox is used, for example `waiter`. The project gets only the bots listed here.
-- `ports` are opened as with `./box port`.
+- `ports` says which ports the services use in the project. The import opens none of them on this computer; if you need that, run `./box port <name> <port>`.
 - `needs` are the values to fill in. One with a `default` may be left out.
 
 ### Bots

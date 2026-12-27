@@ -45,17 +45,11 @@ Never read or print `accounts/`, `env.yaml`, `projects/*/env.yaml` or `projects/
    ./box import examples/fruit-shop --env env.yaml
    ```
 
-   For a person who reads Chinese, `examples/fruit-shop.zh-CN` is the same in Chinese. Its project is called `fruit-shop-zh` and its port is 8901; use these below.
+   For a person who reads Chinese, `examples/fruit-shop.zh-CN` is the same in Chinese. Its project is called `fruit-shop-zh`; use that name below.
 
    Success: exit code 0 and the line `fruit-shop is ready to use: everything was checked`. If it says `cannot be created yet`, nothing was changed; do what the list says and run it again. If it says `NOT ready to use`, the project exists; correct the lines with `FAILED`, then run `./box check fruit-shop`.
 
-5. **Check the service.**
-
-   ```
-   curl -s http://127.0.0.1:8900/prices
-   ```
-
-   Success: JSON with `"prices"`.
+5. **Check the service.** The line `ok      check.sh` in step 4 says that the price service answers. It can be reached only inside the project. Only if the person wants to open it on this computer: `./box port fruit-shop 8900`.
 
 6. **Hand it over.** Step 4 printed a link, and `./box link fruit-shop` prints a new one. It works once and is as good as a password: give it only to the person, and do not open it yourself.
 

@@ -13,10 +13,10 @@
 ./box check fruit-shop-zh
 ```
 
-项目用包里写的名字，或你给的名字。没打包的文件夹也行。`./box check` 再检查一次，导入时没做完的会先做完。
+项目用包里写的名字，或你给的名字。同一个包可以用不同的名字导入多份。没打包的文件夹也行。`./box check` 再检查一次，导入时没做完的会先做完。
 
-1. 开始之前，一次说全缺什么：没给的值、没有的登录、被占用的名字或端口、[在项目里用不了的工具](#带请求头的工具)。这时什么都还没建。缺值时还会显示包里的 `env.example.yaml`。
-2. 然后放代码、构建镜像、打开端口、建 bot、运行脚本，每项检查打印一行。结果是 `is ready to use` 才算能用。限额和 `./box add` 的一样。
+1. 开始之前，一次说全缺什么：没给的值、没有的登录、被占用的名字、[在项目里用不了的工具](#带请求头的工具)。这时什么都还没建。缺值时还会显示包里的 `env.example.yaml`。
+2. 然后放代码、构建镜像、建 bot、运行脚本，每项检查打印一行。结果是 `is ready to use` 才算能用。限额和 `./box add` 的一样。
 3. `init.sh` 或 `check.sh` 失败时，项目留着，屏幕上有输出的末尾，退出码不是 0。改好以后运行 `./box check`；`init.sh` 只有从没成功过才会再运行。导入中途按 Ctrl-C，什么都不留下。
 
 ### 从网址导入
@@ -66,13 +66,13 @@ tar -czf fruit-shop.box -C fruit-shop .
 ### box.json
 
 ```
-{ "format": 1, "name": "fruit-shop-zh", "description": "一家小水果店：waiter 接待来访者，水果店员查价格、改价格", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8901],
+{ "format": 1, "name": "fruit-shop-zh", "description": "一家小水果店：waiter 接待来访者，水果店员查价格、改价格", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
   "needs": [ { "name": "SHOP_PASSWORD", "for": "改价格用的密码，自己想一个" }, { "name": "SHOP_CITY", "for": "所在城市", "default": "上海" } ] }
 ```
 
 - 必须有 `format`、`name` 和 `bots`。`format` 是 1。
 - `bots` 里写的是 `bots/` 下的文件夹。没有这个文件夹，就用 botbox 自带的同名模版，如 `waiter`。项目里只有这里写的 bot。
-- `ports` 会打开，和 `./box port` 一样。
+- `ports` 说明服务在项目里用哪些端口。导入不会在这台电脑上打开它们；需要时运行 `./box port <name> <port>`。
 - `needs` 是要填的值，有 `default` 的可以不填。
 
 ### bot

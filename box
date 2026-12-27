@@ -16,7 +16,7 @@ BACKUPS=${BOX_BACKUPS:-$D/backups}
 P=${BOX_PREFIX:-}
 if [ -z "$P" ]; then P=botbox; if [ -s "$PROJECTS/.prefix" ]; then P=$(cat "$PROJECTS/.prefix"); elif [ -n "$(ls -A "$PROJECTS" 2>/dev/null)" ]; then P=projectbox; fi; fi
 USAGE=${BOX_USAGE:-$D/usage}                # what each project used, and its limits; only the proxy gets to see this folder
-SERVE=${BOX_SERVE:-yes}                     # no: reachable only from this computer, tailscale is not used
+SERVE=${BOX_SERVE:-yes}                     # no: do not use Tailscale, also if this computer has it
 MIRROR=${BOX_MIRROR:-}                      # where the image downloads from: cn (servers in China), official, or empty for the faster one
 # For new projects. Later: edit <project>/limits, then ./box up; or ./box limit for the second line. The last two are for each month.
 MEMORY=${BOX_MEMORY:-8g} CPUS=${BOX_CPUS:-2}
@@ -40,7 +40,7 @@ usage() { cat <<'U'
 ./box limit <name> cost <200|off>    the same in US dollars, for claude, codex and opencode together
 ./box limit <name> disk <50g|off>    more takes effect at once; less or off copies all files and restarts the project
 ./box allow <name> [ip:port [off]]   list, open or close one private address
-./box port <name> [port [off]]       list, open or close a port of the project, for this computer and your Tailscale devices
+./box port <name> [port [off]]       list, open or close a port of the project on this computer
 ./box apt <name> [package...]        list or install Ubuntu packages (restarts the project)
 ./box bot <name>                     list the bot templates, and which of them the project has
 ./box bot <name> <template>          make the bot of a template in a running project; a bot with that name stays as it is
@@ -347,7 +347,6 @@ missing() {   # what the package in $src needs before it can become project $t, 
     jq -r --arg n "$n" '[.servers[] | select(has("url") and (.headers | type == "object" and length > 0)) | .name | strings // "(no name)" | .[:64] | tojson] | select(length > 0) |
       "bot \($n): these tools in bots/\($n)/.orca/bot-tools.json have headers: \(join(", ")). Orca cannot lock headers in a project, and then no chat of the bot starts. Let a program add them, or pack the bot with the export plugin; see Tools with headers in docs/format.md"' "$f" 2>/dev/null ||
       echo "bot $n: bots/$n/.orca/bot-tools.json is not JSON with a list of servers, and then no chat of the bot starts"; done
-  for p in $(jq -r '.ports[]?' "$src/box.json"); do ! n=$(taken "$p") || echo "$n; the package needs port $p, so close or stop what has it"; done
 }
 check() {   # check <project>: a line for each thing that a project of ./box import needs; runs init.sh first if it has not succeeded yet
   local d=$PROJECTS/$1 bad= v out r n project=$1
@@ -391,10 +390,10 @@ docker buildx version >/dev/null 2>&1 || lack+=(buildx)
 [ ${#lack[@]} = 0 ] || die "these programs are missing: ${lack[*]}. Install them:"$'\n'"$(install_help "${lack[@]}")"
 case "$cmd $t ${3:-}" in "limit $t disk") docker_ready ;; use*|accounts*|usage*|allow*|limit*|"login opencode "*) ;; *) docker_ready ;; esac      # some work without Docker
 if [ "$SERVE" = yes ] && ! command -v tailscale >/dev/null; then
-  case "$cmd" in add|import|up) echo "Tailscale is not installed, so projects open only on this computer" >&2 ;; esac; SERVE=no; fi
+  case "$cmd" in add|import|up) echo "projects open on this computer; for other devices see Links in docs/usage.md" >&2 ;; esac; SERVE=no; fi
 [ "$SERVE" != yes ] || read -r ts_name ts_ip <<< "$(tailscale status --json 2>/dev/null | jq -r 'select(.BackendState == "Running").Self | "\(.DNSName | rtrimstr(".")) \(.TailscaleIPs[0])"' 2>/dev/null)" || true
 if [ "$SERVE" = yes ] && [ -z "$ts_name" ]; then
-  case "$cmd" in add|import|link|port|rm) die "Tailscale is not running; start it and try again, or do without it: BOX_SERVE=no ./box $cmd ..." ;; up|start|ls) warn "Tailscale is not running; projects open only on this computer" ;; esac; SERVE=no; fi
+  case "$cmd" in add|import|link|port|rm) die "this computer has Tailscale, but it is not running. Go on without it: BOX_SERVE=no ./box $cmd ...; or start it and try again" ;; up|start|ls) warn "Tailscale is not running; projects open only on this computer" ;; esac; SERVE=no; fi
 mkdir -p "$PROJECTS" "$USAGE"; [ -n "$(ls -A "$PROJECTS")" ] || echo "$P" > "$PROJECTS/.prefix"      # one command at a time, except those that change nothing or only one word
 case "$cmd ${3:-}" in "limit disk") lock=yes ;; ls*|link*|use*|accounts*|usage*|login*|limit*|bot*) lock= ;; *) lock=yes ;; esac
 case "$lock" in "") ;; *) exec 9> "$PROJECTS/.lock"; lock 9 ;; esac
@@ -451,7 +450,7 @@ add|import)
     [ ! -d "$src/code" ] || env "${import[@]}/code" . | fill tool "$t" "${dev[@]}" 'cd /home/dev/project; tar --delay-directory-restore -xf -; chmod -R u+w .; /opt/box/clean-git "$1"' _ "$src/code"
     for i in "${!parts[@]}"; do [ "${parts[i]}" != code ] || unset "parts[i]"; done
     env "${import[@]}" "${parts[@]}" | fill tool "$t" "${dev[@]}" 'mkdir /home/dev/.box; cd /home/dev/.box; tar -xf -; chmod -R u+w .'
-    cp "$src/box.json" "$d/"; [ ! -e "$src/Dockerfile" ] || cp "$src/Dockerfile" "$d/"; jq -r '.ports[]?' "$src/box.json" > "$d/forward"; [ -z "$from" ] || printf '%s\n' "$from" ${commit:+"commit $commit"} > "$d/source"; printf '%s\n' "${parts[@]}" | grep '\.sh$' > "$d/scripts" || true
+    cp "$src/box.json" "$d/"; [ ! -e "$src/Dockerfile" ] || cp "$src/Dockerfile" "$d/"; [ -z "$from" ] || printf '%s\n' "$from" ${commit:+"commit $commit"} > "$d/source"; printf '%s\n' "${parts[@]}" | grep '\.sh$' > "$d/scripts" || true
     jq -L "$D/rootfs/opt/box" -Rnr --slurpfile box "$src/box.json" 'include "env"; complete($box[0].needs // [])' < "$tmp/env.yaml" > "$d/env.yaml"; chmod -R u+rw,go= "$d"
     [ ! -s "$d/Dockerfile" ] || echo "building the image of $t, which can take some minutes"
   elif [ -n "$src" ]; then
@@ -460,6 +459,7 @@ add|import)
   update "$t"; begin "$t"; expose "$t"
   if [ "$cmd" = import ]; then      # from here on the project stays, also if a check fails
     echo "making the bots, and running the scripts of the package, which can take some minutes"; r=0; check "$t" new || r=1
+    jq -r --arg t "$t" '.ports // [] | select(length > 0) | "The service on port \(map(tostring) | join(", ")) can be reached only inside the project. To open a port on this computer: ./box port \($t) \(.[0])"' "$d/box.json"
     trap 'rm -rf "$tmp"' EXIT; rm "$d/unfinished"; link "$t"; clash_check "$t"; exit $r
   fi
   link "$t"; clash_check "$t" ;;

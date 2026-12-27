@@ -18,11 +18,11 @@ botbox 目前基于 [Orca](https://github.com/stablyai/orca)：你在 Orca 里�
 
 - **持续运行。** 项目出错退出后会自己重新启动；电脑重启后，Docker 一起来它就起来，Mac 和 Windows 上要[先登录系统](docs/usage.zh-CN.md#各平台)。用 `./box stop` 停掉的，会一直停着。
 - **服务跟着启动。** 包里的 `start.sh` 在项目每次启动时运行，例如启动价格服务或网页。
-- **在浏览器里和 bot 对话**，用 Orca 桌面版也行。`./box link shop` 打印链接。有了链接就能操作整个项目，所以只给自己用，不要给客户。
-- **前面可以接你自己的网页或程序。** 现在没有现成的 HTTP 接口可以向 bot 提问，要由项目里的代码通过 Orca 的命令行来接；再用 `./box port shop 8900` 开放它的端口，这台电脑和你的 Tailscale 设备就能访问。
+- **在浏览器里和 bot 对话**，用 Orca 桌面版也行。`./box link shop` 打印链接。它打开这个项目的 Orca，里面的东西都能看到；每个链接用一次。
+- **前面可以接你自己的网页或程序。** 现在没有现成的 HTTP 接口可以向 bot 提问，要由项目里的代码通过 Orca 的命令行来接；再用 `./box port shop 8900` 在这台电脑上打开它的端口。
 - **随时知道情况。** `./box ls` 看状态，`./box check shop` 检查导入的项目，`./box usage` 看用量。
 
-这不是云端托管服务：bot 在你自己的电脑上、用你自己的账号运行，电脑开着才能用。
+**botbox 负责的**是托管和管理 bot 的运行环境：容器、AI 账号、用量和限额、备份，和每个项目的 Orca 访问入口。它不是云端服务：bot 在你自己的电脑上、用你自己的账号运行，电脑开着才能用。
 
 ## 多个 AI 账号，在一处管理
 
@@ -69,7 +69,7 @@ botbox 目前基于 [Orca](https://github.com/stablyai/orca)：你在 Orca 里�
 ./box check shop
 ```
 
-导入时，先一次列出缺的值、缺的登录和被占用的名字或端口，这时什么都还没建。然后才建项目，并检查 bot、脚本和服务。以后随时可以用 `check` 再查一遍。
+导入时，先一次列出缺的值、缺的登录，名字被占用了也会说，这时什么都还没建。然后才建项目，并检查 bot、脚本和服务。以后随时可以用 `check` 再查一遍。同一个包可以换名字导入多份，如 `./box import shop.box shop2 --env env.yaml`，每份都是单独的项目，有自己的链接和限额。
 
 **搬走或备份整个项目**，连同对话和记忆：
 
@@ -146,7 +146,7 @@ sudo usermod -aG docker $USER
 | `./box rm shop` | 先备份，再删除 |
 | `./box up` | 更新：用新的 botbox 文件盖掉旧的，留着 `accounts/`、`projects/`、`backups/` 和 `usage/`，再运行它 |
 
-只运行 `./box` 会列出全部命令。链接等于密码，不要转给别人。
+只运行 `./box` 会列出全部命令。
 
 自己做包：把文件放进一个文件夹，运行 `tar -czf fruit-shop.box -C fruit-shop .`，见[包的格式](docs/format.zh-CN.md)。包里的 Dockerfile 和脚本会在你的电脑上运行，**只导入信得过的人给的包**。
 

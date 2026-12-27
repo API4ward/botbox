@@ -6,7 +6,7 @@ A small fruit shop. `waiter` talks to visitors, `fruit` knows the prices, and a 
 
 ![The five acts: create the bots, pack them, import them, run them, and the way of one message](../../docs/assets/fruit-shop/story.gif)
 
-The same as a [still picture](../../docs/assets/fruit-shop/overview.png). The bots answer in the visitor's language. `fruit` is the name of the folder; in Orca the bot is called Fruit seller. [`examples/fruit-shop.zh-CN`](../fruit-shop.zh-CN/README.md) is the same example in Chinese, with another name and port, so both can be imported.
+The same as a [still picture](../../docs/assets/fruit-shop/overview.png). The bots answer in the visitor's language. `fruit` is the name of the folder; in Orca the bot is called Fruit seller. [`examples/fruit-shop.zh-CN`](../fruit-shop.zh-CN/README.md) is the same example in Chinese. It has another name, so both can be imported.
 
 [Create](#1-create) · [Pack](#2-pack) · [Import](#3-import) · [Run](#4-run) · [Message](#5-the-way-of-a-message) · [Make it yours](#make-it-yours)
 
@@ -18,7 +18,7 @@ You design the team in Orca. A new bot needs a name, an agent (claude, codex or 
 |---|---|---|
 | `waiter` | Understands what visitors want, asks the other bots, writes the answer. It can do nothing else | a template that comes with botbox |
 | `fruit` | Looks up prices; changes one if the owner asks | `SOUL.md`: who it is and what it does. `skills/prices/SKILL.md`: how to change a price |
-| price service | Lists and changes prices on port 8900. A change needs a password | an ordinary folder with code, `shop-api` |
+| price service | Lists and changes prices on port 8900 in the project. A change needs a password | an ordinary folder with code, `shop-api` |
 
 - `waiter` sees the other bots with one line about each. For `fruit` that is the first line of its `SOUL.md` after the title, so say there what the bot is for.
 - `waiter` has only two tools, `list_bots` and `ask_bot`. They are part of botbox, so in an Orca without botbox you design your own bot for visitors, or you only name `waiter` in the package.
@@ -69,7 +69,7 @@ All files and fields are in the [package format](../../docs/format.md).
 
 The other person needs [botbox](../../README.md#quick-start) and an OpenCode login (`./box login opencode A`), because `waiter` and `fruit` both use OpenCode. Other packages can have bots with Claude or Codex.
 
-**First it checks, and changes nothing.** The import looks at the package, the values, the logins, the project's name and the ports. All that is missing comes in one list. Without a password:
+**First it checks, and changes nothing.** The import looks at the package, the values, the logins and the project's name. All that is missing comes in one list. Without a password:
 
 ```
 $ ./box import fruit-shop.box
@@ -100,11 +100,11 @@ fruit-shop is ready to use: everything was checked
 ...
 ```
 
-The links at the end, and what the first build of botbox itself prints, are left out. In this order it:
+The links and a word about the port at the end, and what the first build of botbox itself prints, are left out. In this order it:
 
 1. copies `code/shop-api` to `~/project/shop-api` in the project, and the rest of the package to `~/.box`;
 2. builds the project's image from the Dockerfile;
-3. starts the container with Orca, and opens port 8900 on this computer;
+3. starts the container with Orca;
 4. makes the two bots, with their model and files;
 5. runs `init.sh`, then lets `start.sh` start the service, then runs `check.sh`;
 6. prints a link that opens the project's Orca. It works once and is as good as a password.
@@ -113,7 +113,7 @@ If something in step 4 or 5 fails, the project stays and the line says `FAILED`.
 
 ## 4. Run
 
-**In the container** `botbox-fruit-shop` are Orca, both bots, the price service, and the code in `~/project`. They share files and reach each other at 127.0.0.1.
+**In the container** `botbox-fruit-shop` are Orca, both bots, the price service, and the code in `~/project`. They share files and reach each other at 127.0.0.1. The price service can be reached only in there, so several copies of the shop can run side by side. To open it on this computer too, run `./box port fruit-shop 8900`.
 
 **Who starts the price service?** `start.sh`, at every start of the project, but only after `init.sh` has succeeded once. No bot has to do it. When the project stops, the service gets a stop signal. Changed prices stay, because `shop.db` is on the project's disk.
 

@@ -67,7 +67,7 @@ Orca lets only its owner create bots. So a script in the project pairs with Orca
 `./box import` works in this order:
 
 1. Get the package. Archives and links that lead out of the package are refused.
-2. Check everything that can be checked: format, bots, code, Dockerfile, values, logins, name and ports. All mistakes are shown together, and nothing has been created yet.
+2. Check everything that can be checked: format, bots, code, Dockerfile, values, logins and name. All mistakes are shown together, and nothing has been created yet.
 3. Create the project like `./box add`, build its image, start it.
 4. Make the bots, run `init.sh`, then `start.sh` and `check.sh`, and print the result of each.
 

@@ -25,5 +25,5 @@ class Shop(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
 
-# 只听 127.0.0.1 就够了：bot 在同一个容器里，box.json 的 ports 让这台电脑也能打开。
-http.server.ThreadingHTTPServer(("127.0.0.1", 8901), Shop).serve_forever()
+# 只听 127.0.0.1 就够了：bot 在同一个容器里。
+http.server.ThreadingHTTPServer(("127.0.0.1", 8900), Shop).serve_forever()

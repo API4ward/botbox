@@ -25,5 +25,5 @@ class Shop(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
 
-# 127.0.0.1 is enough: the bots are in the same container, and ports in box.json opens it to this computer.
+# 127.0.0.1 is enough: the bots are in the same container.
 http.server.ThreadingHTTPServer(("127.0.0.1", 8900), Shop).serve_forever()

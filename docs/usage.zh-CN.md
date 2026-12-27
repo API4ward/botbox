@@ -10,7 +10,10 @@
 ## 链接
 
 - `add`、`import` 和 `link` 打印两个链接：`https://` 或 `http://` 的用浏览器打开，`orca://` 的给 Orca 桌面应用，用一个就行。每个链接只能用一次，等于密码。以后同一个浏览器直接开 `./box ls` 里的地址。
-- 这台电脑上有 Tailscale 时，链接在你别的 Tailscale 设备上也能打开。要先在 Tailscale 网页的 DNS 页打开 MagicDNS 和 HTTPS。第一次 Tailscale 可能要你批准，`box` 会打印批准的网址。不想用 Tailscale，就设 `BOX_SERVE=no`。
+- 链接打开这个项目的 Orca，里面的东西都能看到。
+- 不做别的设置，链接在这台电脑上打开。要在别的设备上打开，有两个办法，都是可选的：
+  - **SSH**：在那台设备上运行 `ssh -L 18101:127.0.0.1:18101 <这台电脑>`，再在那里打开 `http://127.0.0.1:18101` 的链接。端口在 `./box ls` 里。这台电脑上有 Tailscale 时，用 `BOX_SERVE=no ./box link shop` 打印这个链接。
+  - **Tailscale**：这台电脑上有它，`box` 就会用，链接在你别的 Tailscale 设备上也能打开。要先在 Tailscale 网页的 DNS 页打开 MagicDNS 和 HTTPS。第一次 Tailscale 可能要你批准，`box` 会打印批准的网址。设了 `BOX_SERVE=no`，`box` 就不用 Tailscale。
 
 ## 新建项目
 
@@ -100,9 +103,10 @@
 ./box port shop 8900 off
 ```
 
-- 这样以后，项目里 8900 端口上的服务，在这台电脑上是 `127.0.0.1:8900`，在你的 Tailscale 设备上是列出来的地址。局域网、公网和别的项目都进不来。
+- 项目里的服务平时只有项目里面能访问，所以几个项目可以用同一个端口。包里的 `ports` 不会打开端口，只有 `./box port` 会。
+- 打开以后，项目里 8900 端口上的服务，在这台电脑上是 `127.0.0.1:8900`。用 Tailscale 的话，在你的 Tailscale 设备上是列出来的地址。局域网、公网和别的项目都进不来。
 - 服务只听 127.0.0.1 就行。开和关都不重启。设置一直保留，直到 `off` 或 `./box rm`。
-- 转发的是原样的 TCP，所以服务看得到输入的域名。没有另外加 HTTPS，Tailscale 自己会加密。
+- 转发的是原样的 TCP，所以服务看得到输入的域名。没有另外加 HTTPS。
 - 两边端口号相同，从 1024 起。已经在用的端口和 18101 到 18200（给 Orca 的）会拒绝。
 - 从备份恢复的项目没有打开的端口。这些访问不算进项目的流量限额。
 
@@ -115,7 +119,7 @@
 ```
 
 - `state` 有：`running`（Orca 已应答）、`starting`（容器在运行，Orca 还没应答）、`stopped`（你停的）、`exited`（意外停的或容器不见了，`./box up` 能修好）、`unfinished`（正在新建，或建到一半断了）。备份、升级和改磁盘时，可能短暂显示 `exited`。
-- `address` 和 `port` 是在这台电脑上用的。`url` 是在你别的 Tailscale 设备上用的，不含配对码，没有就是 `null`。它是上次确认的，所以 Tailscale 关掉时还在。
+- `address` 和 `port` 是在这台电脑上用的。`url` 是用 Tailscale 时在你别的设备上用的，不含配对码；没有就是 `null`。它是上次确认的，所以 Tailscale 关掉时还在。
 - `blocked` 是这个月已经用完、正在拦着的限额，名字和 `./box limit` 里的一样：`claude`、`codex`、`opencode`、`traffic`、`cost`。比如 `["cost"]`，没有就是 `[]`。
 - 没有项目时列表是空的。Docker 没应答时，退出码不是 0，标准输出是空的。
 - 很快，可以每几秒运行一次，也不等别的命令。不含链接、密钥和账号。新建项目时，`port` 可能有一瞬间是 `null`。
@@ -144,7 +148,7 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 |---|---|---|---|
 | Docker | Docker Desktop | WSL2 的 Ubuntu 里的 Docker | Docker Engine |
 | 处理器 | Apple 芯片；Intel 没测过 | x86 | x86 或 arm64；还没测过 |
-| Tailscale | Mac 应用 | Windows 里的那个 | 系统自带的 |
+| Tailscale（可选） | Mac 应用 | Windows 里的那个 | 系统自带的 |
 | 重启以后 | 登录，打开 Docker Desktop | 登录，要有东西启动 WSL | 自己恢复 |
 
 登录在 `accounts/` 里，它可以是指向别处的软链接；也可以用 `BOX_ACCOUNTS` 换一个文件夹。
@@ -157,13 +161,13 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 
 - 登录 Windows 以后，要有东西启动 WSL。在任务计划程序里建一个登录时运行的任务，它也让 WSL 一直开着：`wsl.exe -d Ubuntu -u root -- sleep infinity`。笔记本要去掉“只有使用交流电源时才启动”。运行过 `wsl --shutdown` 以后，打开一次 Ubuntu。
 - 整个 Ubuntu 是 Windows 盘上的一个文件，用到时变大，不会变小，Ubuntu 里显示的剩余空间不准。Windows 盘剩不到 10 GB 时 `box` 会警告。它看的是 C 盘；别的盘就设 `BOX_DRIVE=/mnt/d`。
-- `box` 用 Windows 里的 Tailscale，只改自己的端口。
+- Windows 里有 Tailscale 时，`box` 用的就是它，只改自己的端口。
 
 ### Linux
 
 - Debian 12 自带的 Docker 太旧。在它和别的发行版上，从 https://docs.docker.com/engine/install/ 装 Docker。
 - 要用 Tailscale，先运行一次 `sudo tailscale set --operator=$USER`。
-- 没有屏幕也没有 Tailscale 的服务器，在自己的电脑上运行 `ssh -L 18101:127.0.0.1:18101 <server>`，再在那里打开链接。端口在 `./box ls` 里。
+- 服务器没有屏幕时，在自己的电脑上[通过 SSH](#链接) 打开链接。
 - rootless Docker、Podman 和开了用户命名空间的 Docker 不能用，因为磁盘上限要真正的挂载。
 
 ## 设置

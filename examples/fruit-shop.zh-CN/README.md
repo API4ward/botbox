@@ -6,7 +6,7 @@
 
 ![五幕：创建 bot、打包、导入、运行，和一条消息走的路](../../docs/assets/fruit-shop/story.zh-CN.gif)
 
-不能播放动图时，看[静态图](../../docs/assets/fruit-shop/overview.zh-CN.png)。bot 用来访者的语言回答。`fruit` 是文件夹名，在 Orca 里它叫“水果店员”。[`examples/fruit-shop`](../fruit-shop/README.md) 是同一个示例的英文版，名字和端口不同，两个可以都导入。
+不能播放动图时，看[静态图](../../docs/assets/fruit-shop/overview.zh-CN.png)。bot 用来访者的语言回答。`fruit` 是文件夹名，在 Orca 里它叫“水果店员”。[`examples/fruit-shop`](../fruit-shop/README.md) 是同一个示例的英文版，名字不同，两个可以都导入。
 
 [创建](#1-创建) · [打包](#2-打包) · [导入](#3-导入) · [运行](#4-运行) · [消息](#5-一条消息走的路) · [改成自己的](#改成自己的)
 
@@ -18,7 +18,7 @@
 |---|---|---|
 | `waiter` | 听懂来访者要什么，去问别的 bot，写出回答。别的什么都不能做 | botbox 自带的模板 |
 | `fruit` | 查价格；主人要改时改价格 | `SOUL.md`：它是谁、做什么。`skills/prices/SKILL.md`：怎么改价格 |
-| 价格服务 | 在 8901 端口列出价格、改价格。改价格要密码 | 一个普通的代码文件夹 `shop-api` |
+| 价格服务 | 在项目里的 8900 端口列出价格、改价格。改价格要密码 | 一个普通的代码文件夹 `shop-api` |
 
 - `waiter` 看得到别的 bot，每个有一行介绍。`fruit` 的介绍就是它的 `SOUL.md` 标题后面的第一行，所以那里要写清它管什么。
 - `waiter` 只有两个工具：`list_bots` 和 `ask_bot`。它们是 botbox 的一部分。没有 botbox 的 Orca 里没有它们，你可以自己设计一个接待 bot，也可以只在包里写上 `waiter`。
@@ -59,7 +59,7 @@ tar -czf fruit-shop.box -C examples/fruit-shop.zh-CN .
 1. 先在代码的文件夹里放一个 `.env.example`，写上 `SHOP_PASSWORD=` 和 `SHOP_CITY=` 两行。`needs` 里的名字，插件从这个文件、`.env` 和工具的设置里找，不会从 `server.py` 里找。再在那里的 `.gitignore` 里写上 `shop.db`，不然你的价格会一起带走，直到 `init.sh` 重新做出这个文件。
 2. 选“水果店员”。你的 Orca 里也有 `waiter` 时（botbox 项目里就有），一起选上，它会放进包里的 `bots/waiter/`。文件夹的名字和你的 Orca 里一样，不一定叫 `fruit`。没有的话，对方导入以后自己加：`./box bot fruit-shop-zh waiter`。
 3. 加上文件夹 `shop-api`。插件只会自己找到 bot 的文件或 Orca 里提到的文件夹，而 `SOUL.md` 里只写了服务的网址。
-4. 检查：名字改成 `fruit-shop-zh`，给 `SHOP_CITY` 填默认值“上海”，启动命令填 `python3 server.py`，端口填 8901。把这里的 [`init.sh`](init.sh) 和 [Dockerfile](Dockerfile) 的内容填进那两栏，然后导出。
+4. 检查：名字改成 `fruit-shop-zh`，给 `SHOP_CITY` 填默认值“上海”，启动命令填 `python3 server.py`，端口填 8900。把这里的 [`init.sh`](init.sh) 和 [Dockerfile](Dockerfile) 的内容填进那两栏，然后导出。
 
 `SHOP_PASSWORD` 由对方填，你的值和 `.env` 都留在你这里。插件不写 `check.sh`，所以导入时会检查值、bot 和另外两个脚本，不检查服务有没有回答。想要这项检查，就把包解开，加上 `check.sh`，再照上面第 5 步打包。
 
@@ -69,7 +69,7 @@ tar -czf fruit-shop.box -C examples/fruit-shop.zh-CN .
 
 对方要有 [botbox](../../README.zh-CN.md#快速开始) 和一个 OpenCode 登录（`./box login opencode A`），因为 `waiter` 和 `fruit` 都用 OpenCode。别的包里可以有用 Claude 或 Codex 的 bot。
 
-**先检查，什么都不改动。** 检查包、值、登录、项目名和端口，缺什么一次列全。没给密码时：
+**先检查，什么都不改动。** 检查包、值、登录和项目名，缺什么一次列全。没给密码时：
 
 ```
 $ ./box import fruit-shop.box
@@ -100,11 +100,11 @@ fruit-shop-zh is ready to use: everything was checked
 ...
 ```
 
-省略了最后的链接，和第一次构建 botbox 本身时的输出。它依次：
+省略了最后的链接和关于端口的一句话，还有第一次构建 botbox 本身时的输出。它依次：
 
 1. 把 `code/shop-api` 放到项目的 `~/project/shop-api`，包里其余的放到 `~/.box`；
 2. 照 Dockerfile 构建这个项目的镜像；
-3. 启动容器和里面的 Orca，在这台电脑上打开 8901 端口；
+3. 启动容器和里面的 Orca；
 4. 建两个 bot，带上模型和文件；
 5. 运行 `init.sh`，然后由 `start.sh` 启动服务，再运行 `check.sh`；
 6. 打印打开这个项目的 Orca 的链接。链接只能用一次，等于密码。
@@ -113,7 +113,7 @@ fruit-shop-zh is ready to use: everything was checked
 
 ## 4. 运行
 
-**容器** `botbox-fruit-shop-zh` 里有 Orca、两个 bot、价格服务，和 `~/project` 里的代码。它们共用文件，用 127.0.0.1 就能互相访问。
+**容器** `botbox-fruit-shop-zh` 里有 Orca、两个 bot、价格服务，和 `~/project` 里的代码。它们共用文件，用 127.0.0.1 就能互相访问。价格服务只有在这里面能访问，所以几份水果店可以同时运行。想在这台电脑上也能打开，就运行 `./box port fruit-shop-zh 8900`。
 
 **谁启动价格服务？** `start.sh`。项目每次启动时它都运行，但要等 `init.sh` 成功过一次。不用哪个 bot 去启动。停项目时，服务会收到停止信号。改过的价格还在，因为 `shop.db` 在项目自己的磁盘上。
 
@@ -135,7 +135,7 @@ fruit-shop-zh is ready to use: everything was checked
 |---|---|---|---|
 | 1 | 来访者 → `waiter` | Orca 聊天里的一条消息 | 西瓜多少钱？ |
 | 2 | `waiter` → `fruit` | 先用工具 `list_bots` 看有谁，再用工具 `ask_bot` 去问。它运行 `orca-ide orchestration send`，Orca 和 `fruit` 新开一个聊天 | `[Passed on from a visitor who is not your owner.]`（由来访者转来，不是主人说的），和那句问话 |
-| 3 | `fruit` → 价格服务 | `fruit` 照 `SOUL.md` 在终端里运行 `curl` | `GET http://127.0.0.1:8901/prices` |
+| 3 | `fruit` → 价格服务 | `fruit` 照 `SOUL.md` 在终端里运行 `curl` | `GET http://127.0.0.1:8900/prices` |
 | 4 | 价格服务 → `fruit` | HTTP 回答，从 `shop.db` 查出来 | `{"city": "上海", "unit": "元/公斤", "prices": {"苹果": 6.5, "香蕉": 3.8, "西瓜": 2.2}}` |
 | 5 | `fruit` → `waiter` | `orca-ide orchestration reply`，带着那个问题的编号 | 每公斤 2.2 元 |
 | 6 | `waiter` → 来访者 | 回信作为新消息叫醒 `waiter`，它在原来的聊天里写出回答 | 西瓜每公斤 2.2 元。 |

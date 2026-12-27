@@ -43,7 +43,7 @@ engine() {
   rm "$H/error"; echo 20.10.24+dfsg1 > "$H/version"; ok "an old Docker is refused" has "needs version 26" run up; echo 26.0.0 > "$H/version"; ok "version 26 is enough" run ls
 }
 net() {
-  computer net; ok "without Tailscale the link is for this computer" eval 'has "link: http://127.0.0.1:18101" run link shop && no has "Tailscale" run link shop && has "Tailscale is not installed" run up'
+  computer net; ok "without Tailscale the link is for this computer" eval 'has "link: http://127.0.0.1:18101" run link shop && no has "Tailscale" run link shop && no has "Tailscale" run up'
   fake_tailscale "$H" "$B"; ok "with it the link is for all devices" eval '[ "$(run link shop 2>&1)" = "link: https://fake.ts.net:18101" ] && has "https://fake.ts.net:18101" run ls'
   jq '.Web[].Handlers["/"].Proxy = "http://127.0.0.1:5"' "$H/serve.json" > "$H/new"; mv "$H/new" "$H/serve.json"; ok "an entry of somebody else is left alone" has "link: http://127.0.0.1:18101" run link shop
 }

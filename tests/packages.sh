@@ -4,7 +4,7 @@ shop() {   # shop <name>: a computer without projects, with a login, the example
   computer "$1"; x=$H/x; rm -r "$H/projects/shop"; login_there; echo 'SHOP_PASSWORD: SECRET-123' > "$H/env.yaml"; : > "$H/log"; package; }
 login_there() { echo '{"service":"zen","key":"sk-fake"}' > "$H/accounts/opencode/A/auth.json"; }
 edit() { jq "$1" "$x/${2:-box.json}" > "$H/new" && mv "$H/new" "$x/${2:-box.json}"; }
-package() { rm -rf "$x"; cp -R "examples/fruit-shop${1:-}" "$x"; edit ".ports = [28900]"; }      # a fresh copy of the example, or with .zh-CN of the Chinese one, with a port that nobody here uses
+package() { rm -rf "$x"; cp -R "examples/fruit-shop${1:-}" "$x"; }      # a fresh copy of the example, or with .zh-CN of the Chinese one
 nothing() { [ -z "$(ls "$H/projects")" ] && no grep -E "^(build |create|run|network create|volume create)" "$H/log"; }      # was created
 refused() {   # refused <message> <arguments of import>
   local want=$1 o; shift; if o=$(run import "$@" 2>&1); then echo "not refused: $want"; return 1; fi
@@ -23,10 +23,10 @@ needs() {
   echo 'OTHER: SECRET' >> "$H/env.yaml"; good() { local o; o=$(run import "$x" --env "$H/env.yaml" 2>&1); [[ "$o" == *"project gets it too: OTHER."* && "$o" != *SECRET* ]] && grep -q "^build " "$H/log" || { echo "$o"; return 1; }; }
   ok "import: a good package passes, with a word about a name that is not in needs" good
   rm -r "$H"/projects/*; : > "$H/log"; package .zh-CN; ok "import: so does the example in Chinese" good; package
-  same() { local a=examples/fruit-shop f; diff <(cd $a && find . | sort) <(cd $a.zh-CN && find . | sort) && for f in Dockerfile init.sh start.sh check.sh code/shop-api/server.py; do diff <(code $a/$f) <(code $a.zh-CN/$f | sed "s/8901/8900/; s/苹果/apple/; s|元/公斤|yuan per kg|") || return 1; done
-    [ "$(jq -s 'map(.name, .ports[]) | unique | length' $a/box.json $a.zh-CN/box.json)" = 4 ]; }
+  same() { local a=examples/fruit-shop f; diff <(cd $a && find . | sort) <(cd $a.zh-CN && find . | sort) && for f in Dockerfile init.sh start.sh check.sh code/shop-api/server.py; do diff <(code $a/$f) <(code $a.zh-CN/$f | sed "s/苹果/apple/; s|元/公斤|yuan per kg|") || return 1; done
+    [ "$(jq -s 'map(.name) | unique | length' $a/box.json $a.zh-CN/box.json)" = 2 ]; }
   code() { sed '/^#/d; /^"""/,/"""$/d; s/ *# .*//' "$1"; }      # without comments
-  ok "the two examples have the same files and code, but not the same name and port" same
+  ok "the two examples have the same files and code, but not the same name" same
   later() { local e=$H/projects/fruit-shop/env.yaml; has "ok      values: SHOP_PASSWORD, SHOP_CITY" run check fruit-shop && sed '/^SHOP_CITY/d' "$e" > "$H/new" && mv "$H/new" "$e" && has "FAILED  SHOP_CITY has no value (the city)" run check fruit-shop &&
     echo '- SECRET' >> "$e" && has "env.yaml: line 2: lists" run check fruit-shop && no has SECRET run check fruit-shop; }
   mkdir -p "$H/projects/fruit-shop"; cp "$x/box.json" "$H/projects/fruit-shop"; printf '%s\n' 'SHOP_PASSWORD: SECRET-123' 'SHOP_CITY: x' > "$H/projects/fruit-shop/env.yaml"; for i in port key limits claude codex opencode scripts; do echo 18101 > "$H/projects/fruit-shop/$i"; done

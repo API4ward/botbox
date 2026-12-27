@@ -18,11 +18,11 @@ botbox is currently built on [Orca](https://github.com/stablyai/orca): you devel
 
 - **It keeps running.** After a crash the project starts again by itself, and after a restart of the computer as soon as Docker is back. On a Mac or Windows you [log in first](docs/usage.md#platforms). What you stop with `./box stop` stays stopped.
 - **Its services start with it.** `start.sh` in the package runs at every start, for example for a price service or a web page.
-- **You talk to the bots in the browser** or in the Orca desktop app. `./box link shop` prints the link. It gives full access to the project, so it is for you, not for customers.
-- **Your own page or program can stand in front.** There is no ready-made HTTP API for asking a bot. Code in the project has to do that, with Orca's command line; `./box port shop 8900` then opens its port to this computer and your Tailscale devices.
+- **You talk to the bots in the browser** or in the Orca desktop app. `./box link shop` prints a link. It opens this project's Orca and shows everything in it; each link works once.
+- **Your own page or program can stand in front.** There is no ready-made HTTP API for asking a bot. Code in the project has to do that, with Orca's command line; `./box port shop 8900` then opens its port on this computer.
 - **You can see how it is doing:** `./box ls` shows the state, `./box check shop` tests an imported project, and `./box usage` shows what it used.
 
-This is not a cloud service. The bots run on your computer with your accounts, and only while it is on.
+**What botbox takes care of** is the environment that the bots run in: the containers, AI accounts, usage and limits, backups, and the entry to each project's Orca. It is not a cloud service. The bots run on your computer with your accounts, and only while it is on.
 
 ## Several AI accounts, managed in one place
 
@@ -69,7 +69,7 @@ More: [logins](docs/usage.md#logins), [usage and limits](docs/usage.md#usage-and
 ./box check shop
 ```
 
-Before it creates anything, the import lists all missing values and logins, and names or ports that are taken. Then it makes the project and checks the bots, scripts and services. `check` does that again at any time.
+Before it creates anything, the import lists all missing values and logins, and says if the name is taken. Then it makes the project and checks the bots, scripts and services. `check` does that again at any time. Import the same package under other names, as in `./box import shop.box shop2 --env env.yaml`, and each copy is a project of its own, with its own link and limits.
 
 **Move or save a whole project**, with its conversations and memory:
 
@@ -146,7 +146,7 @@ sudo usermod -aG docker $USER
 | `./box rm shop` | back up, then delete |
 | `./box up` | update: put the new botbox files over the old ones, keep `accounts/`, `projects/`, `backups/` and `usage/`, then run this |
 
-Run `./box` alone for the full list. A link works like a password, so do not pass it on.
+Run `./box` alone for the full list.
 
 To make a package, put its files in a folder and run `tar -czf fruit-shop.box -C fruit-shop .`; see the [package format](docs/format.md). The Dockerfile and scripts in a package run on your computer, so **import only from people you trust**.
 

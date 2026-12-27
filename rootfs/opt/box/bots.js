@@ -23,7 +23,8 @@ async function asOwner(work) {
 }
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => revoke().finally(() => process.exit(1)));
 
-// What a new project still waits for: a template in each line, and the ID of its bot from when it exists until it is complete.
+// What a new project still waits for: a template in each line, and the ID of its bot from when it exists until it is complete;
+// "new:<time>" while Orca makes it: if we end before its answer, the bot is there, and the next start or import completes it. A bot from another time is the owner's.
 const WAIT = o + "box-bots", waiting = () => read(WAIT).split("\n").filter(Boolean).map(l => l.split(" "));
 const wait = (name, id) => { const l = waiting().filter(w => w[0] !== name); if (id !== undefined) l.push([name, id]); fs.writeFileSync(WAIT, l.map(w => w.join(" ").trim() + "\n").join("")); };
 const agents = () => rpc("bots.agentChoices").then(r => r.newChatAgents.map(a => a.agent));
@@ -50,12 +51,14 @@ function broken(folder) {
   return names && `these tools in ${file} have headers: ${names}. Orca cannot lock headers in a project, and then no chat of the bot starts. Let a program add them; see Tools with headers in docs/format.md`;
 }
 async function add(t) {
-  const half = waiting().find(w => w[0] === t.id)?.[1]; let bot = (await cli("bot", "list")).bots.find(b => same(b.name, t.name));
-  if (bot && bot.id !== half) { wait(t.id); return "exists"; }
+  const half = waiting().find(w => w[0] === t.id)?.[1]; let bot = (await rpc("bots.list")).bots.find(b => same(b.name, t.name));
+  const after = half?.startsWith("new:") ? bot?.createdAt - half.slice(4) : -1;
+  if (bot && bot.id !== half && !(after >= 0 && after < 60000)) { wait(t.id); return "exists"; }
   const models = t.model ? await offered(t.agent) : [];
   const model = t.model && models.find(m => m === t.model || m.endsWith("/" + t.model));
   await asOwner(async call => {
     // takingOver: without Orca's first message to a new bot, which asks it to introduce itself.
+    if (!bot) wait(t.id, "new:" + Date.now());
     bot = bot || (await call("bots.create", { name: t.name, agent: t.agent, takingOver: true, ...(model && { launch: { model } }) })).bot; wait(t.id, bot.id);
     bot = (await call("bots.list")).bots.find(b => b.id === bot.id);
     fs.cpSync(t.dir, `${H}/.orca/bots/${bot.folder}`, { recursive: true, filter: f => f !== t.dir + "/template.json" });

@@ -8,7 +8,7 @@ with the tokens it reported: "tokens <tool> <login> <counted> <cache reads> <mod
 which "./box usage" must agree with.
 OpenCode also says what an answer costs; here that is 0.01 dollars, and at the end of its line "tokens". With the header X-Mock: plain
 it does not say so, as if it were an older one.
-The header X-Mock asks for an odd answer: cut, broken, huge, used-up, too-large, or slow and late (its first byte comes after
+The header X-Mock asks for an odd answer: cut, broken, used-up, or slow and late (its first byte comes after
 a second), which the client must leave early.
 GET /bytes/<n> and /drip only make traffic.
 """
@@ -95,7 +95,7 @@ def codex(req, login, mode, compact):
         item = {"type": "message", "role": "assistant", "id": "msg_" + n, "content": [{"type": "output_text", "text": "mock: %s says %d" % (login, len(users))}]}
     return "text/event-stream", sse([
         {"type": "response.created", "response": {"id": "resp_" + n, "model": str(req.get("model"))}}, {"type": "response.output_item.done", "item": item},
-        {"type": "response.completed", "response": {"id": "resp_" + n, "output": [{"text": "x" * 5000000 if mode == "huge" else ""}], "usage": usage,
+        {"type": "response.completed", "response": {"id": "resp_" + n, "output": [{"text": ""}], "usage": usage,
                                                     "tool_usage": {"image_gen": {"input_tokens": 999999, "output_tokens": 999999}}, "metadata": {}}}])
 
 
@@ -129,8 +129,6 @@ def opencode(req, login, mode, kind):
     names = sorted(set(re.findall(r"(?:only|more)-[AB]", json.dumps(req))))
     if names:
         print("names", *names, flush=True)
-    if "<orca-first-run>" in json.dumps(req):
-        print("first-run", " ".join(said.split())[-80:], flush=True)
     if call or back:
         print("offered", *sorted(t.get("name") or t["function"]["name"] for t in req.get("tools") or []), flush=True)
     if back:
@@ -195,9 +193,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         mode = self.headers.get("x-mock")
-        if mode == "too-large":     # answers and hangs up without reading the request
-            self.close_connection = True
-            return self.send_error(413, "mock: too large")
         req = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
         path, h = self.path.split("?")[0], self.headers
         login = h.get("chatgpt-account-id") or h.get("x-api-key") or (h.get("authorization") or "none").rpartition("-")[2]
@@ -219,9 +214,9 @@ class Handler(BaseHTTPRequestHandler):
         size = len(body)
         if oc:
             size = len(body) + (mode == "cut")
-        elif mode in ("cut", "broken", "huge"):
+        elif mode in ("cut", "broken"):
             cut = body.index(b"event: message_delta" if path.startswith("/v1") else b"event: response.completed")
-            body = {"cut": body[:cut], "broken": b"\xff\x00{" + body[:cut + 60] + b"\n\n", "huge": b"data: " + b"x" * 90000000 + b"\n\n" + body}[mode]
+            body = {"cut": body[:cut], "broken": b"\xff\x00{" + body[:cut + 60] + b"\n\n"}[mode]
             size = len(body) + (mode == "cut")      # hangs up one byte early
         if "gzip" in h.get("accept-encoding", "") and mode is None:
             body = gzip.compress(body)

@@ -85,4 +85,16 @@ Orca 只让主人新建 bot。所以项目里有一个脚本，像主人的手�
 
 ## 测试
 
-`tests/host.sh` 测 `box` 在电脑上做的事，用替身代替 Docker 和 Tailscale，不到一分钟。`tests/run.sh` 用 Docker、假账号和假的 AI 服务测其余的。各给自己的 `BOX_PREFIX`、`BOX_NET` 和 `BOX_PORT`，几份可以同时跑。
+`tests/host.sh` 测 `box` 在电脑上做的事，用替身代替 Docker 和 Tailscale，不到一分钟。`tests/run.sh` 用 Docker、假账号和假的 AI 服务测其余的。后面写上组名就只跑这几组，例如 `tests/run.sh import`：
+
+| 组 | 测什么 |
+|---|---|
+| `projects` | 登录不进项目、项目之间的隔离、账号、转发的端口、备份、`rm`、`up` |
+| `limits` | 用量、费用和流量的统计，以及它们的限额 |
+| `disks` | 磁盘限额、磁盘写满、Docker 重启 |
+| `bots` | 模版 `waiter`，以及导入 bot 时被中断 |
+| `import` | 用示例测 `./box import` 和 `./box check` |
+
+平时改动只跑 `tests/host.sh` 和相关的一组，发布前才完整跑一次 `tests/run.sh`。只测会让人丢数据、泄露登录、多花钱、破坏项目隔离的问题，以及导入和导出能不能用；不测文字措辞、极少见的情况和实现细节。导出插件有自己的测试：在 `plugin/` 里运行 `orca plugin test .`。
+
+各给自己的 `BOX_PREFIX`、`BOX_NET` 和 `BOX_PORT`，几份可以同时跑。

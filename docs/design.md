@@ -85,4 +85,16 @@ The build of a package's Dockerfile gets no files of the package. They may be go
 
 ## Tests
 
-`tests/host.sh` tests what `box` does on the host, with stand-ins for Docker and Tailscale, in under a minute. `tests/run.sh` tests everything else with Docker, fake accounts and a fake AI service. Several runs can go side by side with their own `BOX_PREFIX`, `BOX_NET` and `BOX_PORT`.
+`tests/host.sh` tests what `box` does on the host, with stand-ins for Docker and Tailscale, in under a minute. `tests/run.sh` tests everything else with Docker, fake accounts and a fake AI service. With names of groups it runs only those, for example `tests/run.sh import`:
+
+| Group | What it tests |
+|---|---|
+| `projects` | logins stay outside, the border between projects, accounts, forwarded ports, backup, `rm`, `up` |
+| `limits` | counted tokens, cost and traffic, and their limits |
+| `disks` | disk limits, a full disk, a restart of Docker |
+| `bots` | the template `waiter`, and an import of a bot that is interrupted |
+| `import` | `./box import` and `./box check` with the example |
+
+For a normal change, run `tests/host.sh` and the group that belongs to it. Run all of `tests/run.sh` once before a release. The tests are for what would cost somebody data, a login, money or the border between projects, and for import and export; not for wordings, rare cases or details of the code. The export plugin has its own tests: `orca plugin test .` in `plugin/`.
+
+Several runs can go side by side with their own `BOX_PREFIX`, `BOX_NET` and `BOX_PORT`.

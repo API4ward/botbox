@@ -1,6 +1,6 @@
 # Installing and running botbox: steps for AI agents
 
-botbox runs a team of bots in an isolated Docker project. Run every command in this folder, the one with the file `box`. On Windows, that means inside Ubuntu in WSL2. To change botbox itself, read [docs/design.md](docs/design.md) instead.
+botbox runs a team of bots in an isolated Docker project. Run every command in this folder, the one with the file `box`. On Windows, that means inside Ubuntu in WSL2. To change botbox itself, read [docs/design.md](docs/design.md) instead. For a normal change, run only `tests/host.sh` and the group of `tests/run.sh` that belongs to it, for example `tests/run.sh import`; run all of `tests/run.sh` once before a release.
 
 ## Ask the person first
 

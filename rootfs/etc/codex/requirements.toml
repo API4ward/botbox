@@ -1,0 +1,18 @@
+# Lock: nothing inside a project can override this file.
+model_provider = "shared"
+allowed_model_providers = ["shared"]
+allowed_login_methods = ["api"]
+check_for_update_on_startup = false
+
+# The background server would run from a copy of codex in the project's home, and update that copy by itself.
+[features]
+daemon_auto_start = false
+daemon_updates = false
+
+[model_providers.shared]
+name = "Shared account"
+base_url = "http://proxy:8080/codex"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+http_headers = { "X-Box-Key" = "__KEY__" }

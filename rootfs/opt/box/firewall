@@ -1,0 +1,25 @@
+#!/bin/bash
+# Outgoing: the proxy, addresses opened with "./box allow", and the public internet over TCP; over the traffic limit only the proxy.
+# Run by init, and again by "./box allow" and meter.py.
+# iptables-restore replaces all rules in one step, so there is no moment with half of them.
+set -euo pipefail
+exec 9< /etc/box; flock 9                         # one at a time, or an older state could win; dev cannot open this folder and hold the lock
+ls /etc/box/project >/dev/null                    # or Docker Desktop may show an old "allow"
+{ echo '*filter
+:INPUT ACCEPT
+:FORWARD DROP
+:OUTPUT DROP'
+  # no visits from other projects, only through the published port
+  echo "-A INPUT -i eth0 ! -s $(ip route | awk '/^default/{print $3}') -m conntrack --ctstate NEW -j DROP"
+  echo '-A OUTPUT -o lo -j ACCEPT'                # includes Docker's DNS
+  echo '-A OUTPUT -d proxy -p tcp --dport 8080 -j ACCEPT'
+  echo '-A OUTPUT -d proxy -p tcp --dport 8081 -m owner --uid-owner 0 -j ACCEPT'        # the traffic report comes from root only
+  echo '-A OUTPUT -m conntrack --ctdir REPLY -j ACCEPT'           # answers to Orca's visitors
+  [ ! -s /home/.blocked ] || echo '-A OUTPUT -p tcp -j REJECT --reject-with tcp-reset
+-A OUTPUT -j REJECT'                              # the end of the list; the reset also ends open connections
+  while IFS=: read -r ip port; do echo "-A OUTPUT -d $ip -p tcp --dport $port -j ACCEPT"; done < /etc/box/project/allow
+  echo '-A OUTPUT -p udp -j REJECT'               # UDP would get around a Clash rule for Docker
+  for n in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3; do echo "-A OUTPUT -d $n -j REJECT"; done
+  echo '-A OUTPUT -j ACCEPT
+COMMIT'; } | iptables-restore -w
+if [ -e /proc/net/if_inet6 ]; then printf '*filter\n:OUTPUT DROP\n-A OUTPUT -o lo -j ACCEPT\nCOMMIT\n' | ip6tables-restore -w; fi

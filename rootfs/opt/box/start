@@ -1,0 +1,17 @@
+#!/bin/bash
+# Runs as dev: defaults for the first start, then Orca. A failing default must not keep Orca from starting.
+cd "$HOME"; mkdir -p project; o=.config/orca
+[ -e .claude/.claude.json ] || echo '{"hasCompletedOnboarding":true,"projects":{"/home/dev/project":{"hasTrustDialogAccepted":true}}}' > .claude/.claude.json
+if [ ! -e $o/profiles ] && [ ! -e $o/orca-data.json ]; then
+  mkdir -p .config; mkdir -m 700 -p $o; kind=folder; [ ! -e project/.git ] || kind=git
+  sed "s/__ID__/$(cat /proc/sys/kernel/random/uuid)/; s/__NAME__/$(hostname)/; s/__KIND__/$kind/" /opt/box/orca-data.json > $o/orca-data.json
+  { jq -r '.bots[]' .box/box.json 2>/dev/null || echo waiter; } > $o/box-bots      # the bots that a new project gets, once, see bots.js; .box is there after ./box import
+fi
+# Playwright looks for browsers only here. Links to those of the image, so that dev can still download others next to them.
+mkdir -p .cache/ms-playwright; for b in /opt/ms-playwright/*; do [ -e ".cache/ms-playwright/${b##*/}" ] || ln -sfn "$b" .cache/ms-playwright/; done
+rm -f $o/orcad.lock $o/Singleton*      # left behind by a hard kill; Orca would wait for them forever
+rm -rf $o/serve-supervisor              # Orca's copy of its own program, made again at every start; not one of an older version
+# The desktop app without its window: it starts its own Xvfb. Chromium's sandbox needs kernel rights that a project does not have.
+export ORCA_SERVE_RUNTIME=electron ELECTRON_DISABLE_SANDBOX=1
+({ /opt/box/agents.js; flock $o/box-bots.lock /opt/box/bots.js; } &)
+exec orca-ide serve --port 6768 --bind 0.0.0.0 --no-pairing --supervise --force

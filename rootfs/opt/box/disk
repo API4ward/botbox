@@ -1,0 +1,64 @@
+#!/bin/bash
+# The disks of the projects. Runs as root in the container botbox-disk, which no project can reach, and as "disk <command>" for box.
+#
+# A disk is a file with an ext4 file system in the volume botbox-disk. It is mounted over the folder of the project's own volume,
+# where Docker and all containers see it. The kernel then says "no space left" to everybody in the project, whatever they do.
+# The mount outlives this container, but not a restart of Docker. Then this container mounts all disks again. Until that is done
+# there is a file .no-disk in the volume, and the project does not start.
+#
+# If <name>.img exists, it holds the files of the project, and anything under the mount is worthless. If not, the volume itself does.
+set -euo pipefail; shopt -s nullglob; umask 022
+n=${2:-}; img=/disks/$n.img new=/disks/$n.new vol=/volumes/${PREFIX:?}-$n/_data
+fail() { echo "disk: $*" >&2; exit 1; }
+attach() {   # attach <file> <folder>
+  local r=0 l; e2fsck -p "$1" >/dev/null || r=$?; [ $r -lt 4 ] || fail "$1 is damaged; e2fsck says $r"
+  l=$(losetup --find --show --direct-io=on "$1"); r=0
+  mount -o discard,nosuid,nodev,errors=remount-ro "$l" "$2" || r=$?; losetup -d "$l"; return $r; }      # -d: the kernel lets go of it after umount
+# Not the folders that box mounts: after a restart of Docker, a container may already look into them for .no-disk.
+clear_volume() { chattr -R -f -a "$vol" || true; find "$vol" -mindepth 1 -maxdepth 1 ! -name .no-disk ! -name .relay ! -name .tmp ! -name .var-tmp -exec rm -rf --one-file-system {} +; }
+folders() { install -d -m 1777 "$1/.tmp" "$1/.var-tmp"; install -d -o nobody -g nogroup -m 700 "$1/.relay"; }      # box mounts these on their own
+mount_disk() {
+  if [ ! -e "$img" ] || mountpoint -q "$vol"; then return 0; fi
+  touch "$vol/.no-disk"; clear_volume; folders "$vol"; touch "$vol/.relay/.no-disk"
+  attach "$img" "$vol"; }
+unmount() { while mountpoint -q "$1"; do umount "$1"; done; }
+undo() { unmount /mnt; rm -f "$new"; mount_disk; }
+copy() { cp -a "$1/." "$2/" 2>/tmp/errors || { tail -n 3 /tmp/errors >&2; fail "the files do not fit or cannot be copied; they stay where they were"; }; }
+
+case "${1:-}" in
+"")
+  trap 'exit 0' TERM INT
+  (flock 9; rm -f /disks/*.new) 9>/disks/.lock      # a copy that was interrupted
+  for f in /disks/*.img; do n=$(basename "$f" .img); /opt/box/disk mount "$n" || echo "disk: $n is not mounted" >&2; done
+  sleep infinity & wait ;;
+size)      # like 30g, or nothing without a disk
+  [ ! -e "$img" ] || echo "$(($(stat -c %s "$img") >> 30))g" ;;
+list)      # name, used, maximum, and FULL if less than 1% is left
+  for f in /disks/*.img; do n=$(basename "$f" .img); vol=/volumes/$PREFIX-$n/_data
+    ! mountpoint -q "$vol" || df -B1 --output=used,avail "$vol" | tail -1 | while read -r used avail; do
+      echo "$n $(awk -v u="$used" 'BEGIN { printf "%.1f", u / 2^30 }')g $(("$(stat -c %s "$f")" >> 30))g $([ $((avail * 100)) -gt "$used" ] || echo FULL)"; done
+  done ;;
+mount) exec 9>/disks/.lock; flock 9; mount_disk ;;
+set)      # set <name> <30g|off> [bytes that the computer has left, if Docker cannot know that]
+  exec 9>/disks/.lock; flock 9; mount_disk
+  if [ "$3" = off ]; then
+    [ -e "$img" ] || exit 0
+    trap undo EXIT; unmount "$vol"; attach "$img" /mnt; touch "$vol/.no-disk"; clear_volume; copy /mnt "$vol"; rm -rf "$vol"/{.tmp,.var-tmp,.relay/.no-disk}
+    sync; unmount /mnt; rm "$vol/.no-disk"; rm "$img"; trap - EXIT; exit
+  fi
+  size=$((${3%g} << 30))
+  if [ -e "$img" ] && [ $size -ge "$(stat -c %s "$img")" ]; then      # grows while it is in use
+    l=$(findmnt -no SOURCE --mountpoint "$vol"); truncate -s $size "$img"; losetup -c "$l"; resize2fs "$l" >/dev/null 2>&1
+  else
+    trap undo EXIT; rm -f "$new"; truncate -s $size "$new"
+    mkfs.ext4 -q -b 4096 -m 0 "$new"; tune2fs -r 16384 "$new" >/dev/null      # 64 MB that only root can use, so that a full project can still start
+    attach "$new" /mnt; rmdir /mnt/lost+found
+    if [ -n "$(ls -A "$vol")" ]; then copy "$vol" /mnt; else copy /home /mnt; fi; folders /mnt
+    unmount /mnt; sync; unmount "$vol"; mv "$new" "$img"; mount_disk; trap - EXIT
+  fi
+  # The files take space only when they are filled, so together they can promise more than there is.
+  left=$(df -B1 --output=avail /disks | tail -1); [ "${4:-$left}" -ge "$left" ] || left=$4; for f in /disks/*.img; do left=$((left - $(stat -c '%s - %b * %B' "$f"))); done
+  [ $left -gt 0 ] || echo "box: WARNING: if all projects fill their disks, $(((-left >> 30) + 1)) GB are missing on the disk of this computer or of Docker. Make room, or lower the limits of the projects." >&2 ;;
+rm) exec 9>/disks/.lock; flock 9; unmount "$vol"; rm -f "$img" "$new" ;;
+*) fail "unknown command" ;;
+esac

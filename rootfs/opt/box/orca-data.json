@@ -1,0 +1,14 @@
+{
+  "settings": {
+    "defaultTuiAgent": "claude",
+    "disabledTuiAgents": ["aider", "amp", "ante", "antigravity", "autohand", "claude-agent-teams", "cline", "codebuddy", "command-code", "continue", "copilot", "crush", "cursor", "devin", "droid", "dsh", "gemini", "goose", "grok", "hermes", "jcode", "kilo", "kimi", "kiro", "mimo-code", "mistral-vibe", "muse", "omp", "openclaude", "opencode", "opencode2", "pi", "qoder", "qoder-cn", "qwen-code", "rovo", "trae", "zcode"],
+    "checkAgentCliUpdates": false,
+    "agentCliUpdateMode": "off",
+    "botsEnabled": true,
+    "artifactSharingEnabled": false,
+    "theme": "system"
+  },
+  "ui": { "featureTipsSeenIds": ["chat-ui-here", "bots-teammate", "agent-session-search", "orca-cli", "cmd-j-palette", "voice-dictation"], "contextualToursAutoEligible": false, "statusBarCompactChangeNoticeDismissed": true, "usagePercentageDisplayChangeNoticeDismissed": true },
+  "onboarding": { "flowVersion": 4, "closedAt": 1, "outcome": "dismissed" },
+  "repos": [ { "id": "__ID__", "path": "/home/dev/project", "displayName": "__NAME__", "badgeColor": "#737373", "addedAt": 1, "kind": "__KIND__" } ]
+}

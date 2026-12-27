@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1214" width="400" height="1214">
+<style>text{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#1f2328;text-anchor:middle}
+.h{font-size:18px;font-weight:600}.t{font-size:16px;font-weight:600}.s{font-size:14px;fill:#59636e}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;font-weight:600}.l{text-anchor:start}
+.card{fill:#fff;stroke:#c3cad2;stroke-width:1.5}.box{fill:#fff6e0;stroke:#d4a72c;stroke-width:2}.proj{fill:#eaf5ff;stroke:#218bff;stroke-width:2;stroke-dasharray:7 5}.bot{fill:#ddf4e4;stroke:#2da44e;stroke-width:1.5}.key{fill:#f6edff;stroke:#a475f9;stroke-width:1.5}
+.a{fill:none;stroke:#59636e;stroke-width:2;marker-end:url(#e)}.w{stroke:#2da44e;stroke-width:2}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#59636e"/></marker></defs>
+<rect x="1" y="1" width="398" height="1212" rx="14" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="200.0" y="36" class="h">分享的人</text>
+<rect x="90" y="50" width="220" height="220" rx="10" class="card"/>
+<text x="200.0" y="82" class="t">Orca 里的工作流</text>
+<text x="200.0" y="104" class="s">几个 bot 分工协作</text>
+<path d="M200.0 150L142.0 220L258.0 220Z" fill="none" class="w"/>
+<circle cx="200.0" cy="150" r="29" class="bot"/>
+<text x="200.0" y="155" class="s">接待</text>
+<circle cx="142.0" cy="220" r="29" class="bot"/>
+<text x="142.0" y="225" class="s">价格</text>
+<circle cx="258.0" cy="220" r="29" class="bot"/>
+<text x="258.0" y="225" class="s">订单</text>
+<path d="M200 274V322" class="a"/>
+<text x="214" y="303" class="t l">打包</text>
+<path d="M120 330H262L290 358V572a10 10 0 0 1-10 10H120a10 10 0 0 1-10-10V340a10 10 0 0 1 10-10Z" class="box"/>
+<text x="200.0" y="362" class="t">team.box</text>
+<rect x="122" y="376" width="156" height="44" rx="6" class="card"/>
+<text x="200.0" y="394" class="m">bots</text>
+<text x="200.0" y="412" class="s">各是谁</text>
+<rect x="122" y="426" width="156" height="44" rx="6" class="card"/>
+<text x="200.0" y="444" class="m">code</text>
+<text x="200.0" y="462" class="s">程序和数据</text>
+<rect x="122" y="476" width="156" height="44" rx="6" class="card"/>
+<text x="200.0" y="494" class="m">environment</text>
+<text x="200.0" y="512" class="s">Dockerfile</text>
+<rect x="122" y="526" width="156" height="44" rx="6" class="card"/>
+<text x="200.0" y="544" class="m">needs</text>
+<text x="200.0" y="562" class="s">要填的值</text>
+<path d="M200 586V634" class="a"/>
+<text x="214" y="615" class="m l">./box import</text>
+<text x="200" y="664" class="h">使用的人</text>
+<rect x="16" y="678" width="368" height="520" rx="14" class="card"/>
+<text x="200" y="702" class="s">自己的电脑</text>
+<rect x="100" y="714" width="200" height="62" rx="10" class="card"/>
+<text x="200.0" y="740" class="t">浏览器</text>
+<text x="200.0" y="762" class="s">打开链接就能用</text>
+<path d="M200 776V802" class="a"/>
+<rect x="100" y="810" width="200" height="292" rx="10" class="proj"/>
+<text x="200.0" y="836" class="t">隔离的项目</text>
+<rect x="112" y="850" width="176" height="184" rx="10" class="card"/>
+<text x="200.0" y="873" class="s">Orca 和同一组 bot</text>
+<path d="M200.0 916L154.0 986L246.0 986Z" fill="none" class="w"/>
+<circle cx="200.0" cy="916" r="28" class="bot"/>
+<text x="200.0" y="921" class="s">接待</text>
+<circle cx="154.0" cy="986" r="28" class="bot"/>
+<text x="154.0" y="991" class="s">价格</text>
+<circle cx="246.0" cy="986" r="28" class="bot"/>
+<text x="246.0" y="991" class="s">订单</text>
+<rect x="112" y="1046" width="176" height="42" rx="10" class="card"/>
+<text x="200.0" y="1072" class="s">代码和服务</text>
+<path d="M120 1102V1128" class="a"/>
+<rect x="26" y="1134" width="108" height="44" rx="10" class="key"/>
+<text x="80.0" y="1162" class="t">登录代理</text>
+<path d="M134 1156H152" class="a"/>
+<rect x="158" y="1125" width="216" height="62" rx="10" class="key"/>
+<text x="266.0" y="1151" class="t">自己的订阅</text>
+<text x="266.0" y="1173" class="s">Claude、Codex 或 OpenCode</text>
+</svg>

@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "botbox-export",
+  "name": "Export to botbox",
+  "version": "0.1.0",
+  "description": "Pick bots, and export them with the code they use as one .box file that botbox can import. Memory, secrets and local paths stay here.",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.260"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "export",
+        "title": "Export to botbox",
+        "icon": "package",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    }
+  ]
+}

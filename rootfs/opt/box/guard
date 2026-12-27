@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs as "claude", "codex" and "opencode": the real programs, without the commands that sign in or out or update. Both are done on the host.
+case "${0##*/} $1 $2" in
+  "codex login status") ;;
+  "opencode auth list") ;;
+  "opencode auth "*|"claude auth log"*|"claude setup-token "*|"codex log"*) echo "The login is managed on the host computer: ./box use <project> claude|codex|opencode <account>" >&2; exit 1 ;;
+  "opencode pair "*) echo "Remote access to opencode is off; use the project's Orca" >&2; exit 1 ;;
+  "opencode upgrade "*|"opencode update "*|"opencode uninstall "*|"codex update "*) echo "The version is managed on the host computer: ./box up, see README.md" >&2; exit 1 ;;
+esac
+m=/usr/local/lib/node_modules
+case "$0" in *opencode) exec /opt/opencode/opencode "$@" ;; *claude) exec $m/@anthropic-ai/claude-code/bin/claude.exe "$@" ;; *) exec $m/@openai/codex/bin/codex.js "$@" ;; esac

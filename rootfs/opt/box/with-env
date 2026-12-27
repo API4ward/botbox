@@ -1,0 +1,5 @@
+#!/usr/bin/python3 -I
+"""with-env <program> <arguments>: runs it with the values of the project, which init took from env.yaml. In a shell some names have a meaning, here none has."""
+import json, os, sys
+os.environ.update(json.load(open("/run/box/env.json")))
+os.execvp(sys.argv[1], sys.argv[1:])

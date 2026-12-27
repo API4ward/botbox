@@ -1,0 +1,4 @@
+#!/bin/bash
+# Runs as dev at every start, in a session of its own so that init can stop all of it: start.sh of a project of ./box import, once init.sh has succeeded, see script.
+b=~/.box; rm -f $b/start.sh.code; until [ -e $b/ready ]; do sleep 0.5; done
+cd ~/project; : > /dev/shm/box-started; bash $b/start.sh > $b/start.sh.log 2>&1 < /dev/null; echo $? > $b/start.sh.code

@@ -1,0 +1,9 @@
+{
+  "name": "botbox-export",
+  "private": true,
+  "description": "Only for type checks: npm install && npx tsc -p . The plugin itself needs no packages and no build step.",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

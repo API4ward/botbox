@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "share": "disabled",
+  "plugins": ["/opt/box/visitors"],
+  "providers": {
+    "__PROVIDER__": {
+      "settings": { "baseURL": "http://proxy:8080/opencode", "apiKey": "botbox" },
+      "headers": { "X-Box-Key": "__KEY__" }
+    }
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "__PROVIDER__", "effect": "allow" },
+    { "action": "integration.connect", "resource": "*", "effect": "deny" },
+    { "action": "experimental.server.pair", "resource": "*", "effect": "deny" }
+  ]
+}

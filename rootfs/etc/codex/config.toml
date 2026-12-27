@@ -1,0 +1,10 @@
+# Defaults that a project may change. The container is the sandbox; codex's own needs extra kernel rights.
+sandbox_mode = "danger-full-access"
+approval_policy = "never"
+
+[features]
+plugins = false
+apps = false
+
+[analytics]
+enabled = false

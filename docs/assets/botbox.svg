@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 500" width="1020" height="500">
+<style>text{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#1f2328;text-anchor:middle}
+.h{font-size:18px;font-weight:600}.t{font-size:16px;font-weight:600}.s{font-size:14px;fill:#59636e}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;font-weight:600}.l{text-anchor:start}
+.card{fill:#fff;stroke:#c3cad2;stroke-width:1.5}.box{fill:#fff6e0;stroke:#d4a72c;stroke-width:2}.proj{fill:#eaf5ff;stroke:#218bff;stroke-width:2;stroke-dasharray:7 5}.bot{fill:#ddf4e4;stroke:#2da44e;stroke-width:1.5}.key{fill:#f6edff;stroke:#a475f9;stroke-width:1.5}
+.a{fill:none;stroke:#59636e;stroke-width:2;marker-end:url(#e)}.w{stroke:#2da44e;stroke-width:2}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#59636e"/></marker></defs>
+<rect x="1" y="1" width="1018" height="498" rx="14" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="122.0" y="116" class="h">Person who shares</text>
+<rect x="24" y="130" width="196" height="220" rx="10" class="card"/>
+<text x="122.0" y="162" class="t">Workflow in Orca</text>
+<text x="122.0" y="184" class="s">bots that split the work</text>
+<path d="M122.0 230L64.0 300L180.0 300Z" fill="none" class="w"/>
+<circle cx="122.0" cy="230" r="29" class="bot"/>
+<text x="122.0" y="235" class="s">visitors</text>
+<circle cx="64.0" cy="300" r="29" class="bot"/>
+<text x="64.0" y="305" class="s">prices</text>
+<circle cx="180.0" cy="300" r="29" class="bot"/>
+<text x="180.0" y="305" class="s">orders</text>
+<path d="M228 240H308" class="a"/>
+<text x="268" y="228" class="t">package</text>
+<path d="M326 114H452L480 142V356a10 10 0 0 1-10 10H326a10 10 0 0 1-10-10V124a10 10 0 0 1 10-10Z" class="box"/>
+<text x="398.0" y="146" class="t">team.box</text>
+<rect x="328" y="160" width="140" height="44" rx="6" class="card"/>
+<text x="398.0" y="178" class="m">bots</text>
+<text x="398.0" y="196" class="s">who they are</text>
+<rect x="328" y="210" width="140" height="44" rx="6" class="card"/>
+<text x="398.0" y="228" class="m">code</text>
+<text x="398.0" y="246" class="s">programs, data</text>
+<rect x="328" y="260" width="140" height="44" rx="6" class="card"/>
+<text x="398.0" y="278" class="m">environment</text>
+<text x="398.0" y="296" class="s">Dockerfile</text>
+<rect x="328" y="310" width="140" height="44" rx="6" class="card"/>
+<text x="398.0" y="328" class="m">needs</text>
+<text x="398.0" y="346" class="s">values to fill in</text>
+<path d="M484 240H604" class="a"/>
+<text x="544" y="228" class="m">./box import</text>
+<text x="804" y="34" class="h">Person who uses it</text>
+<rect x="612" y="48" width="384" height="430" rx="14" class="card"/>
+<text x="804" y="74" class="s">Their own computer</text>
+<rect x="628" y="88" width="200" height="292" rx="10" class="proj"/>
+<text x="728.0" y="114" class="t">Isolated project</text>
+<rect x="640" y="128" width="176" height="184" rx="10" class="card"/>
+<text x="728.0" y="151" class="s">Orca, with the same bots</text>
+<path d="M728.0 194L682.0 264L774.0 264Z" fill="none" class="w"/>
+<circle cx="728.0" cy="194" r="28" class="bot"/>
+<text x="728.0" y="199" class="s">visitors</text>
+<circle cx="682.0" cy="264" r="28" class="bot"/>
+<text x="682.0" y="269" class="s">prices</text>
+<circle cx="774.0" cy="264" r="28" class="bot"/>
+<text x="774.0" y="269" class="s">orders</text>
+<rect x="640" y="324" width="176" height="42" rx="10" class="card"/>
+<text x="728.0" y="350" class="s">Code and services</text>
+<rect x="856" y="120" width="126" height="44" rx="10" class="card"/>
+<text x="919.0" y="148" class="t">Browser</text>
+<path d="M856 142H834" class="a"/>
+<text x="919" y="184" class="s">open the link,</text><text x="919" y="202" class="s">use it</text>
+<rect x="856" y="276" width="126" height="44" rx="10" class="key"/>
+<text x="919.0" y="304" class="t">Login proxy</text>
+<path d="M828 298H850" class="a"/>
+<path d="M919 320V394" class="a"/>
+<rect x="720" y="400" width="262" height="62" rx="10" class="key"/>
+<text x="851.0" y="426" class="t">Their own subscription</text>
+<text x="851.0" y="448" class="s">Claude, Codex or OpenCode</text>
+</svg>

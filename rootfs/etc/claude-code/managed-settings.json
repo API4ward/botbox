@@ -1,0 +1,17 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://proxy:8080/claude",
+    "ANTHROPIC_AUTH_TOKEN": "__KEY__",
+    "CLAUDE_CONFIG_DIR": "/home/dev/.claude",
+    "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_UPDATES": "1",
+    "DISABLE_INSTALLATION_CHECKS": "1",
+    "DISABLE_LOGIN_COMMAND": "1",
+    "DISABLE_LOGOUT_COMMAND": "1"
+  },
+  "allowedProviders": ["customEndpoint"],
+  "skipDangerousModePermissionPrompt": true,
+  "cleanupPeriodDays": 3650
+}

@@ -1,0 +1,56 @@
+#!/usr/bin/python3 -I
+"""clean-git <old path>: runs in a folder copied from the host ("box add") and removes the git logins that came along.
+
+Logins can sit in many git settings, so every config is written again with only the settings listed in KEEP. After
+"git pull <url>" they are in the logs too. Worktrees inside the folder are connected by absolute paths, which move here;
+the registration of those outside is removed.
+A git folder has HEAD, and objects or commondir. That finds submodules, nested, bare and linked repositories too.
+"""
+import os, re, subprocess, sys
+
+KEEP = re.compile(r"core\.(bare|repositoryformatversion|filemode|logallrefupdates|worktree|autocrlf|eol|hookspath|sparsecheckout\w*)"
+                  r"|remote\..*\.(url|pushurl|fetch|push|mirror|prune|tagopt|promisor|partialclonefilter)|remote\.pushdefault"
+                  r"|pull\.(rebase|ff)|push\.(default|autosetupremote)|(branch|submodule|extensions)\..*|user\.(name|email)", re.S)
+# scheme://login@host; a colon that does not start a port number starts a password, even one with a slash in it
+LOGIN = re.compile(r"([\w+.-]+://)([^/]*|[^/:]*:(?!\d+/).*)@")
+
+
+def clean(text):   # ssh needs its user name
+    return LOGIN.sub(lambda m: m[1] + (m[2].partition(":")[0] + "@" if "ssh" in m[1].lower() else ""), text)
+
+
+def move(text):
+    return text.replace(sys.argv[1] + "/", os.getcwd() + "/")
+
+
+def edit(path, change):
+    if os.path.isfile(path):     # not a link to nowhere
+        with open(path, "r+", errors="surrogateescape", newline="") as f:
+            lines = [change(line) for line in f]
+            f.seek(0)
+            f.truncate()
+            f.writelines(lines)
+
+
+for folder, dirs, files in os.walk(".", topdown=False):      # .git/worktrees/x before .git
+    if ".git" in files:
+        edit(os.path.join(folder, ".git"), move)
+    if "HEAD" in files and ("objects" in dirs or "commondir" in files):
+        configs = {"config", "config.worktree"}.intersection(files)
+        for name in set(files) - configs:
+            if name.startswith(("config", "credentials", "locked")):     # config.lock, config.bak, ...; a locked worktree would not be pruned
+                os.remove(os.path.join(folder, name))
+        for name in configs:
+            path = os.path.join(folder, name)
+            old = subprocess.run(["git", "config", "--file", path, "--list", "-z"], stdout=subprocess.PIPE, text=True, errors="surrogateescape").stdout
+            os.remove(path)     # written from scratch, so that comments go too
+            for entry in old.split("\0")[:-1]:
+                key, has_value, value = entry.partition("\n")
+                if KEEP.fullmatch(key):
+                    subprocess.run(["git", "config", "--file", path, "--add", clean(key), clean(value) if has_value else "true"], check=True)
+        for sub, _, names in os.walk(os.path.join(folder, "logs")):
+            for name in names:
+                edit(os.path.join(sub, name), clean)
+        edit(os.path.join(folder, "gitdir"), move)
+        if "worktrees" in dirs:
+            subprocess.run(["git", "--git-dir", folder, "worktree", "prune"])

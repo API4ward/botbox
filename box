@@ -1,0 +1,662 @@
+#!/bin/bash
+# box: one isolated Docker container per project, with Orca, claude, codex and opencode inside. README.md explains daily use, docs/design.md how it works.
+set -euo pipefail; umask 077; D=$(dirname "$(realpath "$0")")
+trap 'exit 130' INT TERM HUP      # or bash would go on with the next step after Ctrl-C in a Docker command
+
+# Tests override these to run several copies side by side.
+NET=${BOX_NET:-10.88.77}                    # Docker network, first three numbers
+PORT=${BOX_PORT:-18101}                     # first port to use
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1     # or every build has a new image ID, and projects restart for nothing
+. "$D/platform.sh"                         # what differs between macOS, Linux and WSL2
+ACCOUNTS=${BOX_ACCOUNTS:-$ACCOUNTS}         # claude/A/oauth_token, codex/A/auth.json, opencode/A/auth.json
+PROJECTS=${BOX_PROJECTS:-$D/projects}     # settings of each project: port, key, accounts, allow, apt, limits, and Dockerfile, env.yaml, box.json of an import
+BACKUPS=${BOX_BACKUPS:-$D/backups}
+# Name of the image and network, and prefix of containers and volumes. It is written down in a new folder of projects;
+# a folder in use without that is from before the name botbox, and all that Docker has for it is called projectbox.
+P=${BOX_PREFIX:-}
+if [ -z "$P" ]; then P=botbox; if [ -s "$PROJECTS/.prefix" ]; then P=$(cat "$PROJECTS/.prefix"); elif [ -n "$(ls -A "$PROJECTS" 2>/dev/null)" ]; then P=projectbox; fi; fi
+USAGE=${BOX_USAGE:-$D/usage}                # what each project used, and its limits; only the proxy gets to see this folder
+SERVE=${BOX_SERVE:-yes}                     # no: reachable only from this computer, tailscale is not used
+MIRROR=${BOX_MIRROR:-}                      # where the image downloads from: cn (servers in China), official, or empty for the faster one
+# For new projects. Later: edit <project>/limits, then ./box up; or ./box limit for the second line. The last two are for each month.
+MEMORY=${BOX_MEMORY:-8g} CPUS=${BOX_CPUS:-2}
+DISK=${BOX_DISK:-30g} COST=${BOX_COST:-200} TRAFFIC=${BOX_TRAFFIC:-50g}
+ZONE=$({ readlink /etc/localtime || cat /etc/timezone || echo UTC; } 2>/dev/null | sed 's|.*/zoneinfo/||')
+
+usage() { cat <<'U'
+./box add <name> [git-url | folder | backup.tgz]   create a project and print its link
+./box import <file.box | folder | address> [name] [--env env.yaml]   create a project from a package: bots, their code and what they need
+                                     address: https://.../x.box, https://github.com/me/shop or github:me/shop/folder@version
+./box check <name>                   check a project made with import, and first finish what import could not
+./box link <name>                    print a new link (for another browser or device)
+./box ls                             state, address, accounts, memory and disk of all projects
+./box ls --json                      only name, state, address, port and url, for programs; fast, see docs/usage.md
+./box stop <name> | start <name>
+./box use <name> claude|codex|opencode <A|B>   switch account, effective on the next request
+./box login claude|codex|opencode <A|B>   sign in with a browser, or for opencode with an API key; also to renew a login
+./box accounts                       login, quota and projects of every account
+./box usage [name]                   tokens, cost and traffic: today, 7 days, this month; with a name: by account and model
+./box limit <name> [claude|codex|opencode|traffic <20m|off>]   list, set or remove limits for each month
+./box limit <name> cost <200|off>    the same in US dollars, for claude, codex and opencode together
+./box limit <name> disk <50g|off>    more takes effect at once; less or off copies all files and restarts the project
+./box allow <name> [ip:port [off]]   list, open or close one private address
+./box port <name> [port [off]]       list, open or close a port of the project, for this computer and your Tailscale devices
+./box apt <name> [package...]        list or install Ubuntu packages (restarts the project)
+./box bot <name>                     list the bot templates, and which of them the project has
+./box bot <name> <template>          make the bot of a template in a running project; a bot with that name stays as it is
+./box backup <name>                  save everything to backups/ (stops the project for a moment)
+./box rm <name>                      back up, then delete the project
+./box up                             build the image and bring everything up to date; run it after a change or an upgrade
+U
+exit 1; }
+die() { echo "box: $*" >&2; exit 1; }
+warn() { echo "box: WARNING: $*" >&2; }
+
+hash() { openssl dgst "-$1" -r | cut -c1-"$2"; }      # hash <sha1|sha256> <length>
+docker_ready() {
+  local v; v=$(docker version -f '{{.Server.Version}}' 2>&1) || case "$v" in *"permission denied"*) die "this user may not use Docker. $GROUP" ;; *) die "Docker does not answer. $START"$'\n'"$v" ;; esac
+  [[ ! "$v" =~ ^([0-9]+)\. ]] || [ "${BASH_REMATCH[1]}" -ge 26 ] || die "Docker $v is too old; box needs version 26 or newer. Install it:"$'\n'"$(install_help docker buildx)"; }
+port() { cat "$PROJECTS/$1/port"; }
+pool() { ls -Lp "$ACCOUNTS/$1" 2>/dev/null | sed -nE 's|^([A-Za-z0-9_-]+)/$|\1|p'; }      # the accounts of a tool; the proxy takes no other names
+names() { local d; for d in "$PROJECTS"/*/; do [ ! -d "$d" ] || basename "$d"; done; }
+has_login() {   # has_login <tool> <account>: now, not when the project last started
+  case $1 in claude) [ -s "$ACCOUNTS/claude/$2/oauth_token" ] ;; codex) jq -e '.tokens.access_token | length > 0' "$ACCOUNTS/codex/$2/auth.json" >/dev/null 2>&1 ;; *) [ -n "$(service "$2")" ] ;; esac; }
+logins() {   # write down for project $1 which tools have a login, and whether that of opencode is for zen or go; see init and agents.js in rootfs/opt/box
+  local d=$PROJECTS/$1 s; [ -s "$d/opencode" ] || echo A > "$d/opencode"      # a project from before there was opencode
+  { ! has_login claude "$(cat "$d/claude")" || echo claude; ! has_login codex "$(cat "$d/codex")" || echo codex
+    s=$(service "$(cat "$d/opencode")"); [ -z "$s" ] || printf 'opencode\n%s\n' "$s"; } > "$d/logins.new"; mv "$d/logins.new" "$d/logins"; }
+relogin() {   # the same after a change; succeeds if Orca shows it only after a restart of the project
+  local f=$PROJECTS/$1/logins old; old=$(cat "$f" 2>/dev/null || true); logins "$1"; [ "$old" != "$(cat "$f")" ] && running "$1"; }
+service() { jq -r 'select(.key | length > 0).service | select(IN("zen", "go"))' "$ACCOUNTS/opencode/$1/auth.json" 2>/dev/null || true; }      # of opencode account $1
+ls_json() {   # asks Docker once for all projects, and all Orcas at the same moment; changes nothing and waits for no other command
+  local all n used; exec 8< <(m=$(date +%Y-%m); for n in $(names); do (echo "$n $(used_up "$n" "$m")") & done; wait)      # while Docker thinks
+  all=$(docker ps -a --format '{{.Names}} {{.State}}') || die "Docker does not answer, so the state of the projects is unknown"
+  used=$'\n'$(cat <&8)$'\n'
+  for n in $(names); do (
+    p=$(cat "$PROJECTS/$n/port" 2>/dev/null) || p=; s=$(awk -v c="$P-$n" '$1 == c { print $2 }' <<< "$all")
+    if [ -e "$PROJECTS/$n/unfinished" ]; then s=unfinished
+    elif [[ "$s" =~ ^(running|restarting|paused)$ ]]; then s=starting; ! curl -fsm1 -o /dev/null "http://127.0.0.1:$p/web-index.html" 2>/dev/null || s=running
+    elif [ -e "$PROJECTS/$n/stopped" ]; then s=stopped; else s=exited; fi
+    u=${used#*$'\n'"$n "}; printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$s" "$p" "$(cat "$PROJECTS/$n/url" 2>/dev/null)" "${u%%$'\n'*}") & done | jq -Rnc '{projects: ([inputs | split("\t") | {name: .[0], state: .[1], address: "127.0.0.1", port: (.[2] | tonumber? // null), url: (.[3] | select(length > 0) // null), blocked: (.[4] | split(" "))}] | sort_by(.name))}'
+}
+used_up() {   # the limits that project $1 has used up in month $2, as "over" in proxy.py decides it; nothing if there are no numbers
+  local r w v l=; r=$(records "$1" 2>/dev/null) && [ -s "$r.json" ] || return 0
+  for w in claude codex opencode traffic cost; do v=; [ ! -s "$r.$w" ] || ! read -r v < "$r.$w" || l="$l $w=$v"; done
+  # Costs have up to 9 decimals; added up they can miss a limit by less than that.
+  [ -z "$l" ] || jq -r --arg l "$l" --arg month "$2" '[.days // {} | to_entries[] | select(.key | startswith($month)).value | to_entries[] | {what: (.key | split(" ")[0]), n: .value}] as $used
+    | [$l | split(" ")[1:][] | split("=") | .[0] as $what | (.[1] | tonumber?) as $max | (if $what == "cost" then 1 else 3 end) as $n
+      | ([$used[] | select(.what == $what).n[:$n][]] | add // 0) as $sum | select(($sum * 1e9 | round) >= ($max * 1e9 | round)) | $what] | join(" ")' "$r.json" 2>/dev/null || true; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$P-$1" 2>/dev/null)" = true ]; }
+begin() { [ -e "$PROJECTS/$1/stopped" ] || docker start "$P-$1" >/dev/null; }      # start project $1, unless the owner stopped it
+disk() { docker start "$P-disk" >/dev/null && docker exec "$P-disk" /opt/box/disk "$@"; }      # see rootfs/opt/box/disk
+drop() { grep -vx "$1" "$2" > "$2.new" || true; mv "$2.new" "$2"; }      # drop <line> <file>
+low() {   # warn before the drive is full, because then every project and all of Linux break
+  local r; r=$(room); [ -z "$r" ] || [ "$r" -ge $((10 << 30)) ] || warn "only $((r >> 30)) GB are left on the Windows drive $DRIVE. When it is full, all projects break. Free some space there."; }
+disks() { docker volume inspect "$P-disk" >/dev/null 2>&1; }      # not before the first ./box up with disk limits
+bytes() { jq -rn --arg v "$1" '($v[:-1] | tonumber) * {k: 1e3, m: 1e6, g: 1e9}[$v[-1:]] | round'; }
+tool() {   # tool <project> <program> <args>: run a program as root on the project's files, outside its container
+  ! disks || disk mount "$1" || return 1
+  docker run --rm -i --init --network none --cap-add LINUX_IMMUTABLE -v "$P-$1:/home" -v "$PROJECTS/$1:/project" --entrypoint "$2" "$P" "${@:3}"; }
+
+ensure() {   # ensure <container> <image> <options>: replace the container only if its image or options changed; $new tells
+  local c=$1 id; id=$( (docker image inspect -f '{{.Id}}' "$2"; echo "${@:3}") | hash sha1 16)
+  [ "$(docker inspect -f '{{.Config.Labels.box}}' "$c" 2>/dev/null)" != "$id" ] || return 0
+  docker rm -f "$c.new" >/dev/null 2>&1 || true
+  docker create --name "$c.new" --label "box=$id" --restart unless-stopped --network "${net:-$P}" --cap-drop ALL --security-opt no-new-privileges \
+    --log-opt max-size=10m --log-opt max-file=3 "${@:3}" "$2" >/dev/null || return 1      # the old one is still there
+  docker stop "$c" >/dev/null 2>&1 || true; docker rm -f "$c" >/dev/null 2>&1 || true; docker rename "$c.new" "$c"; new=updated
+}
+faster() {   # which servers are faster from here: the same 3 MB from both
+  local i speed=()
+  for i in https://registry.npmmirror.com https://registry.npmjs.org; do speed+=("$(curl -fsLm 8 -o /dev/null -w '%{speed_download}' "$i/playwright-core/-/playwright-core-1.66.1.tgz" || true)"); done
+  [ "$(jq -n "${speed[0]:-0} >= ${speed[1]:-0}")" = true ] && echo cn || echo official; }
+build() {   # the image. Once chosen, the servers stay the same, or an upgrade would download everything again
+  local src had old m args; src=$(cd "$D"; openssl dgst -sha1 -r $(find Dockerfile rootfs -type f | sort) | sed 's/ \*/  /' | hash sha1 16)
+  IFS='|' read -r had old <<< "$(docker image inspect -f '{{with .Config.Labels.src}}{{.}}{{end}}|{{with .Config.Labels.mirror}}{{.}}{{end}}' "$P" 2>/dev/null)" || true
+  [ -z "$had" ] || old=${old:-cn}      # an image from before there was a choice
+  [ "$had" != "$src" ] || [ "${MIRROR:-$old}" != "$old" ] || return 0
+  m=${MIRROR:-$old}; [ -n "$m" ] || m=$(faster)
+  echo "building the image with downloads from the $m servers; the first time this takes a few minutes"
+  for m in $m $m $([ -n "$MIRROR" ] || { [ $m = cn ] && echo official || echo cn; }); do      # twice, because a line can break off, and other servers mean a new start
+    args=(--label "mirror=$m"); [ $m = cn ] || args+=(--build-arg 'APT_MIRROR=http://\1.ubuntu.com' --build-arg NPM_REGISTRY=https://registry.npmjs.org --build-arg BROWSER_MIRROR=)      # \1: the address stays as it is
+    ! docker build -t "$P" --label "box=$P" --label "src=$src" "${args[@]}" "$D" || return 0
+    warn "the image could not be built with downloads from the $m servers, see above"; sleep 3
+  done
+  die "nothing was changed. ./box up goes on where it stopped; BOX_MIRROR=cn ./box up or BOX_MIRROR=official ./box up chooses the servers"
+}
+base() {   # the shared part: image, network, disks, proxy
+  local w mounts=()
+  jq -e 'all(.claude, .codex, .opencode; .long_over > 0 and (.models | length > 0 and all(.[] | .price, (.long // .price); length == 5 and all(. >= 0))))' "$D/prices.json" >/dev/null 2>&1 || die "$D/prices.json is damaged"
+  cp "$D/prices.json" "$USAGE/prices.json.new" && mv "$USAGE/prices.json.new" "$USAGE/prices.json"      # read again at every request
+  build
+  # The proxy's address is outside the automatic range, so that no project can take it when Docker starts.
+  docker network inspect "$P" >/dev/null 2>&1 || docker network create --subnet "$NET.0/24" --ip-range "$NET.128/25" --gateway "$NET.1" "$P" >/dev/null ||
+    die "the network $NET.0/24 cannot be made, see above. If this computer has an older projectbox or another botbox, put the new files into its folder and run ./box up there"
+  # Mounts the disks where Docker itself sees them, and that takes rights that no other container has. 7 and 10:237 are loop devices.
+  net=none ensure "$P-disk" "$P" --memory 1g --security-opt apparmor=unconfined -e "PREFIX=$P" -v /dev:/dev -v "$P-disk:/disks" -v "$(docker info -f '{{.DockerRootDir}}')/volumes:/volumes:rshared" \
+    --device-cgroup-rule 'b 7:* rwm' --device-cgroup-rule 'c 10:237 rwm' $(printf -- '--cap-add %s ' SYS_ADMIN SYS_RESOURCE MKNOD DAC_OVERRIDE CHOWN FOWNER LINUX_IMMUTABLE) --entrypoint /opt/box/disk
+  docker start "$P-disk" >/dev/null
+  for w in claude codex opencode; do mkdir -p "$ACCOUNTS/$w" 2>/dev/null || true; [ ! -d "$ACCOUNTS/$w" ] || mounts+=(-v "$(realpath "$ACCOUNTS/$w"):/accounts/$w:ro"); done      # realpath: accounts can be a link
+  ensure "$P-proxy" "$P" --ip "$NET.2" --user "$NOBODY" --read-only --memory 512m -e "CLAUDE_UPSTREAM=${CLAUDE_UPSTREAM:-}" -e "CODEX_UPSTREAM=${CODEX_UPSTREAM:-}" -e "OPENCODE_UPSTREAM=${OPENCODE_UPSTREAM:-}" \
+    -e "TZ=$ZONE" -v "$USAGE:/usage" -v "$PROJECTS:/projects:ro" "${mounts[@]}" --entrypoint /opt/box/proxy.py
+  docker start "$P-proxy" >/dev/null
+}
+image() {   # build the image of project $1: the Dockerfile that came with ./box import, then the packages listed in file $2
+  local out f=$PROJECTS/$1/Dockerfile from="FROM $P" end=
+  # How the project starts stays as in the image of box, whatever the Dockerfile says. It gets no files, because at the next upgrade the package may be gone.
+  [ ! -s "$f" ] || { from=$(sed -E "s/^(FROM[[:space:]]+)botbox([[:space:]]|$)/\\1$P\\2/" "$f")$'\nUSER root'; end=$'WORKDIR /home/dev\nSTOPSIGNAL SIGTERM\nHEALTHCHECK NONE\nENTRYPOINT ["/opt/box/init"]\nCMD []\n'; }
+  out=$({ echo "$from"
+    [ ! -s "$2" ] || printf 'RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends %s >/dev/null && rm -rf /var/lib/apt/lists/*\n' "$(tr '\n' ' ' < "$2")"
+    printf %s "$end"; } | docker build -t "$P-$1" - 2>&1) || {
+    if [ -z "$end" ]; then grep -oE 'E: .*' <<< "$out" | sort -u >&2 || echo "$out" >&2; else tail -n 25 <<< "$out" >&2
+      ! grep -qE "failed to (calculate checksum|compute cache key)" <<< "$out" || echo "box: COPY and ADD in the Dockerfile cannot take files of the package, only from other images (COPY --from=...) and addresses. Code belongs into code/, see docs/format.md" >&2; fi
+    return 1; }; }
+values() { jq -L "$D/rootfs/opt/box" -Rnc 'include "env"; env_values' < "$1" 2>&1 | sed -E 's/^jq: error [^:]*(:[^:)]*)?\): //'; }      # values <env.yaml>: as JSON, or what is wrong with it; no message shows a value
+update() {   # bring the container of project $1 up to date; after an error the old one is still there
+  local d=$PROJECTS/$1 img=$P mem cpus size= limited= out; ! running "$1" || rm -f "$d/stopped"      # started again in Docker Desktop
+  read -r mem cpus < "$d/limits" || true
+  [[ "$mem $cpus" =~ ^[0-9]+[mMgG]\ [0-9.]+$ ]] || { warn "$d/limits must look like this: 8g 4"; return 1; }
+  logins "$1"
+  [ -s "$d/meter" ] || echo "$1.$(openssl rand -hex 24)" > "$d/meter"      # like key, but only for the traffic report, and hidden from dev
+  # With a disk limit, dev can write only to the disk, and to /dev/shm, which counts as memory. /run is for root.
+  ! disks || size=$(disk size "$1") || return 1
+  [ -z "$size" ] || limited="--read-only --tmpfs /run:mode=755,size=16m --mount type=volume,src=$P-$1,dst=/tmp,volume-subpath=.tmp --mount type=volume,src=$P-$1,dst=/var/tmp,volume-subpath=.var-tmp"
+  [ ! -e "$d/env.yaml" ] || out=$(values "$d/env.yaml") || { warn "$d/env.yaml: $out"; return 1; }
+  if [ -s "$d/apt" ] || [ -s "$d/Dockerfile" ]; then img=$P-$1; image "$1" "$d/apt" || return 1; fi
+  ensure "$P-$1" "$img" --hostname "$1" --init --stop-timeout 10 --add-host "proxy:$NET.2" -p "127.0.0.1:$(port "$1"):6768" \
+    -v "$P-$1:/home" -v "$d:/etc/box/project:ro" -e "ORCA_INSTANCE_ID=$1" -e "TZ=$ZONE" -e "METER=${BOX_METER:-60}" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" --pids-limit 4096 $limited \
+    $(printf -- '--cap-add %s ' NET_ADMIN LINUX_IMMUTABLE CHOWN SETUID SETGID SETPCAP DAC_OVERRIDE FOWNER KILL) || return 1
+  docker image prune -f --filter "label=box=$P" >/dev/null || true      # our own images that no container uses any more
+}
+busy() { listening | grep -x "$1" >/dev/null; }      # Windows still shows a port of WSL for a second after it was closed, so ask twice
+serve_entry() {   # who uses port $1 in "tailscale serve": free, ours (Orca), forward (a port of a project) or other
+  tailscale serve status --json | jq -r --arg p "$1" 'if .TCP[$p] == null then "free"
+    elif [.Web // {} | to_entries[] | select(.key | endswith(":" + $p)) | .value.Handlers] == [{"/": {Proxy: ("http://127.0.0.1:" + $p)}}] then "ours"
+    elif .TCP[$p] == {TCPForward: ("127.0.0.1:" + $p)} then "forward" else "other" end'; }
+serve() {   # serve <what> <https|tcp> <port>: make it reachable for the owner's own devices
+  local want=ours to=http; [ "$SERVE" = yes ] || return 0; [ "$2" = https ] || { want=forward to=tcp; }      # plain TCP, so that a service sees the name in the address
+  case $(serve_entry "$3") in "$want") return ;;
+    free) tailscale serve --bg "--$2=$3" "$to://127.0.0.1:$3" | { grep login.tailscale.com || true; } >&2 || true      # the link if Tailscale wants a permission first
+      [ "$(serve_entry "$3")" = "$want" ] || warn "tailscale serve failed; $1 is reachable only from this computer. $SERVE_HELP" ;;
+    *) warn "port $3 of tailscale serve belongs to something else and was left alone; $1 is reachable only from this computer" ;; esac
+}
+forward() {   # forward port $2 of project $1, see relay.py; not through the project's own container, which would have to restart for it
+  ensure "$P-$1.$2" "$P" --init -p "127.0.0.1:$2:8080" --user 65534:65534 --read-only --memory 64m -e "RELAY_PORT=$2" -e "GATEWAY=$NET.1" \
+    --mount "type=volume,src=$P-$1,dst=/relay,volume-subpath=.relay" --entrypoint /opt/box/relay.py && docker start "$P-$1.$2" >/dev/null || return 1
+  serve "port $2 of $1" tcp "$2"
+}
+taken() {   # says why port $1 cannot be opened for a project; fails if it can
+  if grep -qsx "$1" "$PROJECTS"/*/port || [[ "$1" -ge "$PORT" && "$1" -lt $((PORT + 100)) ]]; then echo "the ports from $PORT to $((PORT + 99)) are for the projects' Orca"
+  elif grep -qsx "$1" "$PROJECTS"/*/forward; then echo "port $1 is already forwarded for another project"
+  elif busy "$1" && { sleep 2; busy "$1"; }; then echo "port $1 is already used on this computer"
+  elif [ "$SERVE" = yes ] && [ "$(serve_entry "$1")" != free ]; then echo "port $1 is already used in tailscale serve"
+  else return 1; fi; }
+unforward() {
+  docker rm -f "$P-$1.$2" >/dev/null 2>&1 || true
+  [ "$SERVE" != yes ] || [ "$(serve_entry "$2")" != forward ] || tailscale serve "--tcp=$2" off >/dev/null
+}
+expose() {   # wait until Orca answers, and make it reachable for the owner's own devices
+  local p i; p=$(port "$1")
+  for i in $(seq 60); do curl -fsm2 -o /dev/null "http://127.0.0.1:$p/web-index.html" && break; [ "$i" != 60 ] || die "$1 did not start; see: docker logs $P-$1"; sleep 1; done
+  for i in $(cat "$PROJECTS/$1/forward" 2>/dev/null); do forward "$1" "$i" || warn "port $i of $1 is not forwarded, see above"; done
+  serve "$1" https "$p"; save_url "$1"
+}
+address() { [ "$SERVE" = yes ] && [ "$(serve_entry "$(port "$1")")" = ours ] && echo "https://$ts_name:$(port "$1")" || echo "http://127.0.0.1:$(port "$1")"; }
+save_url() {   # keep for ls --json where project $1 opens on the owner's other devices. Forget it only if Tailscale says that the port is not ours
+  local f=$PROJECTS/$1/url new; [ "$SERVE" = yes ] || return 0; new=https://$ts_name:$(port "$1")
+  case $(serve_entry "$(port "$1")") in "") ;; ours) [ "$new" = "$(cat "$f" 2>/dev/null)" ] || { echo "$new" > "$f.new" && mv "$f.new" "$f"; } ;; *) rm -f "$f" ;; esac
+}
+link() { docker exec -u dev "$P-$1" orca-ide pair --address "$(address "$1")"; }
+clash_check() {   # through Clash's fake-IP DNS a public name can lead a project back to this computer's own services, for example to project $1
+  # tried from the proxy's container, which has the same way out, because a project over its traffic limit has none
+  local r=0; docker exec "$P-proxy" curl -fsm5 --retry 2 -o /dev/null "http://127-0-0-1.sslip.io:$(port "$1")/web-index.html" || r=$?
+  case $r in 0) warn "through Clash, projects can reach private services of this computer and the LAN. docs/security.md has the Clash rule that closes this." ;;
+    6|28) warn "no answer, so it is unknown whether projects can reach this computer through Clash; ./box up checks again" ;; esac; }
+records() { echo "$USAGE/$1.$(tr -d '\n' < "$PROJECTS/$1/key" | hash sha256 8)"; }      # how the files of project $1 begin, see proxy.py
+counting() {   # say so if the use of projects $* is not counted; then their limits do not work either
+  local bad n
+  if ! bad=$(docker exec "$P-proxy" cat /dev/shm/trouble 2>/dev/null); then warn "the login proxy is not running or is an old one, so nothing is counted and no limit works; ./box up repairs that"
+  elif [ -n "$bad" ]; then warn "numbers are missing; the proxy cannot read or save $USAGE/$bad"
+  else for n; do
+    ! running "$n" || jq -e '.meter[3] > now - 200' "$(records "$n").json" >/dev/null 2>&1 || warn "no traffic numbers from $n in the last minutes, so its traffic limit does not work; ./box up repairs that"
+  done; fi
+}
+JQ='def h: . as $n | first(([1e9, "g"], [1e6, "m"], [1e3, "k"]) | select($n >= .[0]) | "\(($n * 10 / .[0] | floor) / 10)\(.[1])") // "\($n)";'
+costs() { echo "Cost: US dollars at the API list prices of $(jq -r '[.claude.date, .codex.date, .opencode.date] | unique | join(" and ")' "$D/prices.json"). For opencode it is the list price that the service itself reports. With a subscription (claude, codex, OpenCode Go) this is an equivalent, not a bill."; }
+JQ="$JQ"'def usd: "$" + (. * 100 | round | tostring | if length < 3 then ("00" + .)[-3:] else . end | .[:-2] + "." + .[-2:]);
+  # Of the entries of a month: the models whose price is not known, and the tokens counted before there were prices.
+  def unknown: map(select(.key | startswith("cost ")) | select(.value[6] > 0).key[5:]) | unique;
+  def unpriced: (map(select(.key | test("^(claude|codex|opencode) ")).value[:3][]) | add // 0) - (map(select(.key | startswith("cost ")).value[1:5][]) | add // 0);'
+limits() {   # the limits of project $1, next to what it used this month
+  local w r; r=$(records "$1")
+  [ ! -s "$r.json" ] || jq -r --arg month "$(date +%Y-%m)" "$JQ"'[.days // {} | to_entries[] | select(.key | startswith($month)).value | to_entries[]] | unknown[]' "$r.json" 2>/dev/null |
+    while read -r w; do warn "the price of $w is not known, so $1 pays the highest one of its provider; add it to prices.json and run ./box up"; done || true
+  [ ! -s "$r.cost" ] || { cat "$r.json" 2>/dev/null || echo '{}'; } | jq -er --arg p "$1" --arg month "$(date +%Y-%m)" --argjson max "$(cat "$r.cost")" "$JQ"'
+    [.days // {} | to_entries[] | select(.key | startswith($month)).value | to_entries[]] | unpriced as $old | (map(select(.key | startswith("cost ")).value[0]) | add // 0)
+    | "\($p): cost \(usd) of $\($max) this month" + (if $old > 0 then ", without \($old | h) tokens from before prices were counted" else "" end)
+      + if . >= $max then " - BLOCKED until next month, or for example: ./box limit \($p) cost \(. * 2 + 1 | floor)" else "" end' 2>/dev/null || echo "$1: WARNING: the cost limit does not work, because $r.json is damaged"
+  for w in claude codex opencode traffic; do
+    [ ! -s "$r.$w" ] || { cat "$r.json" 2>/dev/null || echo '{}'; } | jq -er --arg p "$1" --arg w $w --arg month "$(date +%Y-%m)" --argjson max "$(cat "$r.$w")" "$JQ"'
+      [.days // {} | to_entries[] | select(.key | startswith($month)) | .value | to_entries[] | select(.key | startswith($w)) | .value[:3][]] | add // 0
+      | "\($p): \($w) \(h) of \($max | h) this month" + if . >= $max then " - BLOCKED until next month, or for example: ./box limit \($p) \($w) \(. * 2 | h)" else "" end' 2>/dev/null ||
+      echo "$1: WARNING: the $w limit does not work, because $r.json is damaged"
+  done
+}
+purge() {   # delete project $1; once begun, this runs to the end
+  local i; trap '' INT TERM HUP
+  for i in $(cat "$PROJECTS/$1/forward" 2>/dev/null); do unforward "$1" "$i" || true; done
+  for i in 1 2 3 4 5; do     # after Ctrl-C, Docker can still be busy creating a helper that uses the volume
+    docker ps -aq --filter "volume=$P-$1" | xargs -r docker rm -f >/dev/null || true
+    if ! disks || disk rm "$1"; then
+      tool "$1" chattr -R -f -a /home || true           # unlock the history, or Docker cannot delete the volume
+      docker volume rm -f "$P-$1" >/dev/null && break
+    fi
+    [ $i != 5 ] || die "the files of $1 could not be deleted; ./box rm $1 tries again"; sleep 1
+  done
+  docker rmi "$P-$1" >/dev/null 2>&1 || true
+  [ "$SERVE" != yes ] || [ "$(serve_entry "$(port "$1")")" != ours ] || tailscale serve "--https=$(port "$1")" off >/dev/null || true
+  [ ! -e "$PROJECTS/$1/key" ] || rm -f "$(records "$1")".{claude,codex,opencode,traffic,cost}      # what it used stays, for the sums of the accounts
+  rm -r "${PROJECTS:?}/$1"
+}
+
+fill() {   # fill <command>: copies files into the new project $t, and says so if they do not fit
+  "$@" 2> "$d/errors" && r=0 || r=1; ! grep -q "No space left" "$d/errors" || die "the files do not fit on a disk of $size. For more: BOX_DISK=100g ./box $cmd ..."
+  head -n 20 "$d/errors" >&2; rm "$d/errors"; return $r; }
+
+# --- ./box import: a package is a folder, or a tar.gz of it, with box.json, bots/, code/ and more, see docs/format.md. All of it is checked before anything is created.
+public() { sed -E 's|(https?://)[^/@ ]*@|\1|g; s|(https?://[^ ?#]*)[?#][^ ]*|\1|g'; }      # addresses without the login or key that can be in them
+fetch() {   # fetch <address>: gets it into $tmp and sets $src; what is printed and kept of the address is $file, and $commit for git
+  local a=${1%%[?#]*} name='[A-Za-z0-9_.-]+' repo ref=HEAD sub= tree= i e; file=$(public <<< "$1")
+  if [[ "$1" =~ ^github:($name/$name)(/[^@]*)?(@(.+))?$ ]]; then repo=https://github.com/${BASH_REMATCH[1]} sub=${BASH_REMATCH[2]} ref=${BASH_REMATCH[4]:-HEAD}
+  elif [[ "$a" =~ ^(https://([^/@]*@)?(www\.)?github\.com/$name/$name)(/tree/(.+)|/)?$ ]]; then repo=${BASH_REMATCH[1]} tree=${BASH_REMATCH[5]}
+  elif [[ "$a" =~ ^https://.+\.git/?$ ]]; then repo=$a
+  elif [[ "$a" =~ ^https://.+\.box$ ]]; then
+    echo "downloading $file"; src=$tmp/download
+    e=$(curl -fsSL --proto =https --proto-redir =https --connect-timeout 20 --speed-limit 1000 --speed-time 60 --retry 2 -o "$src" "$1" 2>&1) || die "the download from $file failed: $(public <<< "$e")"
+    ! head -c 1000 "$src" | LC_ALL=C grep -qiE '<!doctype|<html' || die "$file is a web page, not a package. Perhaps it needs a login, or it shows the file instead of sending it"
+    return 0
+  else case "$1" in github:*) die "$file must look like github:me/shop, github:me/shop/folder or github:me/shop/folder@version" ;; https://*) die "$file is no address of a package: it must end with .box or .git, or be https://github.com/me/shop or https://github.com/me/shop/tree/version/folder" ;;
+    *) die "only addresses with https:// are possible, not $file" ;; esac; fi
+  # With the logins that git already has here, but without a question to anybody.
+  git_() { GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GCM_INTERACTIVE=never GIT_SSH_COMMAND="ssh -o BatchMode=yes" git -C "$tmp/git" -c core.hooksPath=/dev/null "$@" < /dev/null 2> "$tmp/errors" 9>&-; }
+  failed() { e=$(public < "$tmp/errors" | head -n 5); die "$file cannot be fetched: $e"$'\n'"Is the address right? A private repository needs a login of git on this computer, for example with: gh auth login"; }
+  mkdir "$tmp/git"; git init -q "$tmp/git"; echo "fetching $file"
+  if [ -n "$tree" ]; then      # a version can have a / in its name, so ask which there are
+    tree=${tree%/}; tree=$(printf '%b' "${tree//%/\\x}"); git_ ls-remote --heads --tags "$repo" > "$tmp/refs" || failed; i=$tree
+    while [ "$i" != "${i%/*}" ] && ! awk -v r="$i" '$2 == "refs/heads/" r || $2 == "refs/tags/" r { found = 1 } END { exit !found }' "$tmp/refs"; do i=${i%/*}; done
+    ref=$i sub=${tree#"$i"}
+  fi
+  sub=${sub#/} sub=${sub%/}; [[ "/$sub/" != */../* && "$ref" != -* ]] || die "$file leads out of the repository"
+  git_ fetch -q --depth 1 --no-tags "$repo" "$ref" || failed; git_ checkout -q --detach FETCH_HEAD || failed
+  commit=$(git_ rev-parse HEAD); rm -rf "$tmp/git/.git"; src=$tmp/git${sub:+/$sub}
+  [ -d "$src" ] && [[ "$(realpath "$src")/" = "$(realpath "$tmp/git")/"* ]] || die "there is no folder $sub in $file (commit $commit)"
+  echo "got commit $commit"
+}
+unpack() {   # unpack <file|folder>: sets $src to the folder, and refuses what leads out of it. Messages name $file, where it came from
+  local l p top; src=$1
+  if [ -f "$1" ]; then src=$tmp/p; mkdir "$src"
+    tar -tzf "$1" > "$tmp/list" 2>/dev/null || die "$file is not a package: not a whole tar.gz"
+    ! grep -qE '^/|(^|/)\.\.(/|$)' "$tmp/list" || die "$file has paths that lead out of the package"
+    (umask 022; tar -xzf "$1" -C "$src" --exclude '._*' 2>/dev/null) || die "$file cannot be unpacked; it is damaged, or has paths that lead out of the package"
+    chmod -R u+rwX "$src"
+  else [ -d "$1" ] || die "no file or folder $1"; fi
+  src=$(realpath "$src"); [ -f "$src/box.json" ] || die "$file has no box.json at its top, so it is not a package. docs/format.md has the format. For an archive: tar -czf name.box -C folder ."
+  parts=(); for l in box.json Dockerfile env.example.yaml init.sh start.sh check.sh bots code; do [ ! -e "$src/$l" ] && [ ! -L "$src/$l" ] || parts+=("$l"); done
+  for l in "${parts[@]}"; do case $l in bots|code) [ -d "$src/$l" ] || die "$l in the package must be a folder" ;; *) [ -f "$src/$l" ] || die "$l in the package must be a file" ;; esac; done
+  # A link in bots/ or code/ must stay there, because the two go to different places.
+  (cd "$src"; find "${parts[@]}" ! -type f ! -type d -print0) > "$tmp/odd"
+  while IFS= read -r -d '' l; do top=${l%%/*}; p=$(realpath "$src/$l" 2>/dev/null) && [ -e "$p" ] && [ -L "$src/$l" ] && [[ "$p/" = "$src/$top/"* && "$l" = */* ]] || die "$l in the package is a link that leads out of $top or nowhere, or is not a file"; done < "$tmp/odd"
+}
+faults() {   # what is wrong with the package in $src, a line each
+  local n f seen='[]' name; faulty() { jq -r -L "$D/rootfs/opt/box" --argjson seen "$seen" "include \"env\"; $1" "$2" 2>/dev/null || echo "${2#"$src"/} is not JSON, or something in it has the wrong form"; }
+  jq -e 'type == "object"' "$src/box.json" >/dev/null 2>&1 || { echo "box.json is not a JSON object"; return; }
+  [ "$(jq -c .format "$src/box.json")" = 1 ] || { echo "box.json has format $(jq -c .format "$src/box.json" | cut -c1-40), and this version of botbox knows only format 1. Upgrade botbox, or ask for a package in format 1"; return; }
+  f=$(faulty '
+    def folders: type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z")) and (unique | length) == length;
+    def text: type == "string"; def optional(f): . == null or f;
+    (select(.name | text and test("^[a-z][a-z0-9-]{0,30}\\z") and IN("proxy", "disk") == false | not) | "box.json: name is made of a-z, 0-9 and -, and starts with a letter (not: proxy, disk)"),
+    (select(.bots | folders and length > 0 | not) | "box.json: bots must list the folders of one or more bots; a folder name is made of A-Z, a-z, 0-9, . _ and -"),
+    (select(.code | optional(folders) | not) | "box.json: code must list folder names, made of A-Z, a-z, 0-9, . _ and -"),
+    (select(.ports | optional(type == "array" and all(.[]; type == "number" and . == floor and . >= 1024 and . <= 65535) and (unique | length) == length) | not) | "box.json: ports must be a list of different numbers from 1024 to 65535"),
+    (select(.needs | optional(type == "array" and all(.[]; type == "object" and (.name | text) and (.for | optional(text)) and (.default | optional(text and (test("\\u0000") | not)))) and (map(.name) | (unique | length) == length)) | not) |
+      "box.json: needs must be a list like {\"name\": \"CITY\", \"for\": \"what it is\", \"default\": \"text\"}, each name once"),
+    (.needs[]?.name? | strings | (name_error as $e | "box.json: needs has the name \(.[:40] | tojson): \($e)"))' "$src/box.json"); [ -z "$f" ] || { echo "$f"; return; }
+  for n in $(jq -r '.code[]?' "$src/box.json"); do [ -d "$src/code/$n" ] || echo "code/$n is in box.json, but not in the package"; done
+  for n in $(jq -r '.bots[]' "$src/box.json"); do f=$(template "$n")
+    [ -f "$f" ] || { echo "bot $n is in box.json, but there is no bots/$n/template.json in the package, and botbox has no template $n"; continue; }
+    name=$(faulty '(.name // empty | select(type != "string" or (test("^[^\\s\\p{Cc}]([^\\p{Cc}]{0,58}[^\\s\\p{Cc}])?\\z") | not)) | "the name must be text of one line, at most 60 characters"),
+      (.agent // "opencode" | select(IN("claude", "codex", "opencode") | not) | "agent is claude, codex or opencode"), (.model, .for | values | select(type != "string") | "model and for must be text")' "$f")
+    if [ -n "$name" ]; then sed "s|^|bots/$n/template.json: |" <<< "$name"; continue; fi
+    name=$(jq --arg n "$n" '.name // $n | ascii_downcase' "$f"); ! jq -e --argjson n "$name" 'index($n)' <<< "$seen" >/dev/null || echo "two bots have the name $name"
+    seen=$(jq -c --argjson n "$name" '. + [$n]' <<< "$seen")
+  done
+  for f in "$src"/bots/*/ "$src"/code/*/; do f=${f%/}; n=${f##*/}; f=${f%/*}; f=${f##*/}      # forgotten in box.json
+    [ ! -d "$src/$f/$n" ] || jq -e --arg f "$f" --arg n "$n" '.[$f] // [] | index($n)' "$src/box.json" >/dev/null || echo "$f/$n is in the package, but not in box.json"; done
+  [ ! -e "$src/Dockerfile" ] || awk '{ sub(/\r$/, "") } !/^[ \t]*(#|$)/ && !n++ { ok = $1 == "FROM" && $2 == "botbox" } $1 == "FROM" { last = $2 } END { exit !(ok && last == "botbox") }' "$src/Dockerfile" ||
+    echo "the Dockerfile must begin with FROM botbox, and if it has more than one FROM, the last one must be that too"
+}
+template() { local f=$src/bots/$1; [ -d "$f" ] || f=$D/rootfs/opt/box/bots/$1; echo "$f/template.json"; }      # of a bot of the package, or else of the image
+missing() {   # what the package in $src needs before it can become project $t, a line each
+  local n v p; v=$(values "$tmp/env.yaml") || { echo "the values of --env are not usable: $v"; v=; }
+  [ ! -e "$d" ] || echo "there is already a project $t; choose another name: ./box import $file <name>"
+  [ -e "$d" ] || ! docker volume inspect "$P-$t" >/dev/null 2>&1 || echo "the Docker volume $P-$t still holds files of an older project; choose another name: ./box import $file <name>"
+  [ -z "$v" ] || jq -r --argjson needs "$(jq -c '.needs // []' "$src/box.json")" '. as $v | $needs[] | select(.default == null and $v[.name] == null) | "\(.name) has no value\(if .for then " (\(.for))" else "" end); write a line  \(.name): value  into a file like env.yaml, and add: --env env.yaml"' <<< "$v"
+  for n in $(for n in $(jq -r '.bots[]' "$src/box.json"); do jq -r '.agent // "opencode"' "$(template "$n")"; done | sort -u); do
+    has_login "$n" A || echo "no login for $n, which a bot needs: ./box login $n A"; done
+  for p in $(jq -r '.ports[]?' "$src/box.json"); do ! n=$(taken "$p") || echo "$n; the package needs port $p, so close or stop what has it"; done
+}
+check() {   # check <project>: a line for each thing that a project of ./box import needs; runs init.sh first if it has not succeeded yet
+  local d=$PROJECTS/$1 bad= v out r n project=$1
+  report() { printf '%-7s %s\n' "$1" "$2"; [ "$1" = ok ] || bad=yes; }
+  inside() { r=0; out=$(docker exec -u dev -e HOME=/home/dev "$P-$project" "$@" 2>&1) || r=$?; }
+  if ! v=$(values "$d/env.yaml"); then report FAILED "$d/env.yaml: $v"
+  elif ! docker exec -i "$P-$1" cmp -s - /run/box/env.json <<< "$v"; then report FAILED "$d/env.yaml was changed; the project has the new values after ./box stop $1, then ./box start $1"
+  else
+    out=$(jq -r --slurpfile box "$d/box.json" '. as $v | $box[0].needs[]? | select($v[.name] == null) | "\(.name) has no value\(if .for then " (\(.for))" else "" end)"' <<< "$v")
+    [ -z "$out" ] || while read -r n; do report FAILED "$n; write it into $d/env.yaml, then ./box stop $1 and ./box start $1"; done <<< "$out"
+    [ -n "$out" ] || report ok "values: $(jq -r '[.needs[]?.name] | join(", ") | if . == "" then "none needed" else . end' "$d/box.json")"
+  fi
+  # The start of a new project makes the bots. It holds the lock while it does.
+  inside bash -c 'for i in $(seq 120); do [ -s ~/.config/orca/box-bots ] || break; [ "$1" = new ] || break; sleep 1; done; shift; flock -w 150 ~/.config/orca/box-bots.lock timeout -k 10 120 /opt/box/bots.js check "$@"' _ "${2:-old}" $(jq -r '.bots[]' "$d/box.json"); [ $r = 0 ] || out=$'FAILED\tbots: '"${out:-Orca gave no answer}"
+  while IFS=$'\t' read -r r n; do report "$r" "$n"; done <<< "$out"
+  for n in init.sh start.sh check.sh; do
+    grep -qx "$n" "$d/scripts" || [ "$n" = init.sh ] || continue      # also without init.sh, because start.sh waits for that step
+    inside /opt/box/with-env /opt/box/script "$n"
+    if [ $r = 0 ]; then ! grep -qx "$n" "$d/scripts" || report ok "$n"; continue; fi
+    report FAILED "$n ended with exit code $r, and the end of its output is:"; sed 's/^/          /' <<< "$out"
+    printf '        In the project the script is ~/.box/%s, and all of its output is in ~/.box/%s.log\n' "$n" "$n"
+    [ "$n" != init.sh ] || { echo "        The other scripts wait until init.sh succeeds"; break; }
+  done
+  [ -z "$bad" ] && echo "$1 is ready to use: everything was checked" || { echo "$1 is NOT ready to use. Correct what FAILED, then run: ./box check $1"; return 1; }
+}
+
+cmd=${1:-}; t=${2:-}; d=$PROJECTS/$t
+if [ "$cmd" = import ]; then      # its name can also come from box.json, and --env can stand anywhere
+  shift; file= t= envfile=; [ $# -gt 0 ] || usage
+  while [ $# -gt 0 ]; do case "$1" in --env) [ -n "${2:-}" ] && [ -z "$envfile" ] || usage; envfile=$2; shift ;; -*|'') usage ;; *) if [ -z "$file" ]; then file=$1; elif [ -z "$t" ]; then t=$1; else usage; fi ;; esac; shift; done
+  [ -n "$file" ] || usage; set -- import
+fi
+case "$cmd" in up|ls|accounts|usage) ;; login) [[ "$t" =~ ^(claude|codex|opencode)$ && "${3:-}" =~ ^[A-Za-z0-9_-]+$ ]] || usage ;; import) ;; add|check|link|stop|start|use|limit|allow|port|apt|bot|backup|rm) [ -n "$t" ] || usage ;; *) usage ;; esac
+[ "$cmd $t" != "ls --json" ] || { ls_json; exit; }
+[[ -z "$t" || ( "$t" =~ ^[a-z][a-z0-9-]{0,30}$ && "$t" != proxy && "$t" != disk ) ]] || die "a name is made of a-z, 0-9 and -, and starts with a letter (not: proxy, disk)"
+
+# Say at once what is missing, not in the middle.
+[[ "$MIRROR" =~ ^(cn|official)?$ ]] || die "BOX_MIRROR is cn, official or empty"
+lack=(); for i in docker jq curl openssl git column "${TOOLS[@]}"; do command -v "$i" >/dev/null || lack+=("$i"); done
+docker buildx version >/dev/null 2>&1 || lack+=(buildx)
+[ ${#lack[@]} = 0 ] || die "these programs are missing: ${lack[*]}. Install them:"$'\n'"$(install_help "${lack[@]}")"
+case "$cmd $t ${3:-}" in "limit $t disk") docker_ready ;; use*|accounts*|usage*|allow*|limit*|"login opencode "*) ;; *) docker_ready ;; esac      # some work without Docker
+if [ "$SERVE" = yes ] && ! command -v tailscale >/dev/null; then
+  case "$cmd" in add|import|up) echo "Tailscale is not installed, so projects open only on this computer" >&2 ;; esac; SERVE=no; fi
+[ "$SERVE" != yes ] || read -r ts_name ts_ip <<< "$(tailscale status --json 2>/dev/null | jq -r 'select(.BackendState == "Running").Self | "\(.DNSName | rtrimstr(".")) \(.TailscaleIPs[0])"' 2>/dev/null)" || true
+if [ "$SERVE" = yes ] && [ -z "$ts_name" ]; then
+  case "$cmd" in add|import|link|port|rm) die "Tailscale is not running; start it and try again, or do without it: BOX_SERVE=no ./box $cmd ..." ;; up|start|ls) warn "Tailscale is not running; projects open only on this computer" ;; esac; SERVE=no; fi
+mkdir -p "$PROJECTS" "$USAGE"; [ -n "$(ls -A "$PROJECTS")" ] || echo "$P" > "$PROJECTS/.prefix"      # one command at a time, except those that change nothing or only one word
+case "$cmd ${3:-}" in "limit disk") lock=yes ;; ls*|link*|use*|accounts*|usage*|login*|limit*|bot*) lock= ;; *) lock=yes ;; esac
+case "$lock" in "") ;; *) exec 9> "$PROJECTS/.lock"; lock 9 ;; esac
+[ "$cmd" = add ] || [ "$cmd" = import ] || [ "$cmd" = login ] || [ -d "$d" ] || { [ "$cmd" = usage ] && ls "$USAGE/$t".*.json >/dev/null 2>&1; } || die "no project $t"
+[ "$cmd" = rm ] || [ "$cmd" = import ] || [ ! -e "$d/unfinished" ] || die "$t is not completely created; if no ./box add is running, delete it with ./box rm $t"
+
+case "$cmd" in
+up)
+  low; base; r=0; c=
+  for n in $(names); do
+    [ ! -e "$PROJECTS/$n/unfinished" ] || { warn "$n was not completely created; delete it with ./box rm $n"; r=1; continue; }
+    new="nothing to change"; update "$n" || { new="not updated, see above"; r=1; }
+    begin "$n" || r=1
+    echo "$n: $new$(running "$n" || echo ", stopped")"
+  done
+  for n in $(names); do if running "$n"; then (expose "$n") && c=$n || r=1; fi; done
+  [ -z "$c" ] || clash_check "$c"; exit $r ;;
+add|import)
+  [[ "$DISK" =~ ^([1-9][0-9]{0,3}g|off)$ && "$TRAFFIC" =~ ^([1-9][0-9]*[kmg]|off)$ && "$COST" =~ ^([1-9][0-9]*|off)$ ]] || die "BOX_DISK, BOX_TRAFFIC or BOX_COST is wrong; they look like 30g, 50g and 200, or off"
+  src=${3:-}; tmp=; trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
+  if [ "$cmd" = import ]; then
+    tmp=$(mktemp -d); : > "$tmp/env.yaml"; [ -z "$envfile" ] || cat -- "$envfile" > "$tmp/env.yaml" || die "no file $envfile"
+    commit=; src=$file; case "$file" in github:*|*://*) fetch "$file"; from=$file ;; *) from= ;; esac
+    unpack "$src"; e=$(faults); [ -z "$e" ] || die "$file cannot be imported:"$'\n'"$(sed 's/^/  - /' <<< "$e")"
+    t=${t:-$(jq -r .name "$src/box.json")}; d=$PROJECTS/$t
+    e=$(missing); [ -z "$e" ] || die "$t cannot be created yet, and nothing was changed. First:"$'\n'"$(sed 's/^/  - /' <<< "$e"
+      [[ "$e" != *" has no value"* ]] || [ ! -s "$src/env.example.yaml" ] || { printf '\nFrom the author of the package, to copy into env.yaml and fill in:\n\n'; tr -d '\000-\010\013-\037\177' < "$src/env.example.yaml"; })"
+    e=$(values "$tmp/env.yaml" | jq -r --slurpfile box "$src/box.json" 'keys_unsorted - [$box[].needs[]?.name] | join(", ")'); [ -z "$e" ] || echo "box: not in needs of box.json, but the project gets it too: $e. Is that a typing mistake?" >&2
+  fi
+  [ ! -e "$d" ] || die "$t already exists"
+  ! docker volume inspect "$P-$t" >/dev/null 2>&1 || die "the Docker volume $P-$t still holds files of an older project; choose another name"
+  [ "$cmd" = import ] || case "$src" in ''|*.tgz) [ -z "$src" ] || [ -f "$src" ] || die "no file $src" ;;
+    *://*|*@*:*) tmp=$(mktemp -d); (umask 022; git clone -q -- "$src" "$tmp/p") 9>&- || die "git clone failed"; src=$tmp/p ;;   # here, with the owner's login
+    *) [ -d "$src" ] || die "no folder $src"; [ ! -f "$src/.git" ] || die "$src is a git worktree; give its main folder or a git URL" ;; esac
+  low; base
+  [ -z "$(disk size "$t")" ] || die "$P-disk still holds files of an older project $t; choose another name"
+  used=$(listening); p=$PORT; while grep -qsx "$p" "$PROJECTS"/*/{port,forward} || grep -qx "$p" <<< "$used" || { [ "$SERVE" = yes ] && [ "$(serve_entry "$p")" != free ]; }; do p=$((p + 1)); done
+  mkdir "$d"; trap 'r=$?; trap "" INT TERM HUP; [ -z "$tmp" ] || rm -rf "$tmp"; [ $r = 0 ] || { purge "$t"; echo "box: $t was not created" >&2; }' EXIT
+  touch "$d/unfinished"                    # stays if the computer loses power before the copy is complete
+  echo "$p" > "$d/port"; echo "$t.$(openssl rand -hex 24)" > "$d/key"
+  echo A > "$d/claude"; echo A > "$d/codex"; echo A > "$d/opencode"; echo "$MEMORY $CPUS" > "$d/limits"; : > "$d/allow"; : > "$d/apt"
+  # A backup says in its first files how big the disk was, except one of an older box.
+  size=$DISK; [ -n "${BOX_DISK:-}" ] || [ ! -f "$src" ] || [ "$(tar -tzf "$src" 2>/dev/null | head -1)" != project/ ] || size=$(size_in "$src" 2>/dev/null | grep -xE '[1-9][0-9]{0,3}g') || size=$DISK
+  f=$(records "$t"); [ "$COST" = off ] || echo "$COST" > "$f.cost"; [ "$TRAFFIC" = off ] || bytes "$TRAFFIC" > "$f.traffic"
+  docker volume create "$P-$t" >/dev/null; [ "$size" = off ] || disk set "$t" "$size" $(room) || die "the disk could not be made"
+  dev=(setpriv --reuid dev --regid dev --clear-groups sh -ec)      # copied as dev, so dev owns the files
+  [ -n "$src" ] && [ -f "$src" ] || tool "$t" "${dev[@]}" 'git config --file /home/dev/.gitconfig user.name "$1"; git config --file /home/dev/.gitconfig user.email "$2"' _ \
+    "$(git config --global user.name || true)" "$(git config --global user.email || true)"
+  [ -z "$src" ] || echo "copying the files, Ctrl-C cancels"
+  if [ -f "$src" ]; then fill tool "$t" tar -C / --numeric-owner --anchored --exclude project/disk --exclude project/port --exclude project/key --exclude project/meter --exclude project/forward --exclude project/url --exclude project/stopped -xzpf - home project < "$src" || die "$src is not a backup made by ./box"
+    adopt "$d"      # they still have the owner of the old computer
+  elif [ "$cmd" = import ]; then
+    import=(COPYFILE_DISABLE=1 tar --no-xattrs --exclude '._*' --exclude .DS_Store -cf - -C "$src")
+    [ ! -d "$src/code" ] || env "${import[@]}/code" . | fill tool "$t" "${dev[@]}" 'cd /home/dev/project; tar --delay-directory-restore -xf -; chmod -R u+w .; /opt/box/clean-git "$1"' _ "$src/code"
+    for i in "${!parts[@]}"; do [ "${parts[i]}" != code ] || unset "parts[i]"; done
+    env "${import[@]}" "${parts[@]}" | fill tool "$t" "${dev[@]}" 'mkdir /home/dev/.box; cd /home/dev/.box; tar -xf -; chmod -R u+w .'
+    cp "$src/box.json" "$d/"; [ ! -e "$src/Dockerfile" ] || cp "$src/Dockerfile" "$d/"; jq -r '.ports[]?' "$src/box.json" > "$d/forward"; [ -z "$from" ] || printf '%s\n' "$from" ${commit:+"commit $commit"} > "$d/source"; printf '%s\n' "${parts[@]}" | grep '\.sh$' > "$d/scripts" || true
+    jq -L "$D/rootfs/opt/box" -Rnr --slurpfile box "$src/box.json" 'include "env"; complete($box[0].needs // [])' < "$tmp/env.yaml" > "$d/env.yaml"; chmod -R u+rw,go= "$d"
+    [ ! -s "$d/Dockerfile" ] || echo "building the image of $t, which can take some minutes"
+  elif [ -n "$src" ]; then
+    COPYFILE_DISABLE=1 tar -C "$src" --no-xattrs -cf - . | fill tool "$t" "${dev[@]}" 'cd /home/dev/project; tar --delay-directory-restore -xf -; chmod -R u+w .; /opt/box/clean-git "$1"' _ "$(realpath "$src")"; fi
+  [ "$cmd" = import ] || rm "$d/unfinished"
+  update "$t"; begin "$t"; expose "$t"
+  if [ "$cmd" = import ]; then      # from here on the project stays, also if a check fails
+    echo "making the bots, and running the scripts of the package, which can take some minutes"; r=0; check "$t" new || r=1
+    trap 'rm -rf "$tmp"' EXIT; rm "$d/unfinished"; link "$t"; clash_check "$t"; exit $r
+  fi
+  link "$t"; clash_check "$t" ;;
+check) [ -e "$d/box.json" ] || die "$t was not made with ./box import, so there is nothing to check"
+  running "$t" || die "$t is not running; ./box start $t"
+  check "$t" ;;
+link) running "$t" || die "$t is not running; ./box start $t"
+  expose "$t"; link "$t" ;;
+stop) touch "$d/stopped"; docker stop "$P-$t" >/dev/null ;;
+start) [ ! -e "$d/env.yaml" ] || e=$(values "$d/env.yaml") || die "$d/env.yaml: $e"
+  rm -f "$d/stopped"; base; logins "$t"; docker start "$P-$t" >/dev/null 2>&1 || { update "$t"; begin "$t"; }; expose "$t" ;;
+use)
+  [[ "${3:-}" =~ ^(claude|codex|opencode)$ && "${4:-}" =~ ^[A-Za-z0-9_-]+$ ]] || usage
+  pool "$3" | grep -qxF -- "$4" && has_login "$3" "$4" || die "$3 $4 has no login, so nothing was changed. ./box accounts lists the logins, and ./box login $3 $4 makes this one"      # pool: a Mac would take a for A
+  echo "$4" > "$d/$3"; ! relogin "$t" || echo "Orca offers the models of this account after a restart: ./box stop $t, then ./box start $t" ;;
+login)
+  dir=$ACCOUNTS/$t/$3; tmp=; nothing="nothing was saved"
+  trap 'stty echo 2>/dev/null; [ -z "$tmp" ] || rm -rf "$tmp"; rmdir "$dir" 2>/dev/null' EXIT      # rmdir: only if there is no login in it
+  mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ] || die "$dir cannot be written"
+  modules=/usr/local/lib/node_modules; signin=(docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp)      # the programs of the image, without its settings, which forbid a login
+  [ "$t" = opencode ] || { [ -t 0 ] || die "run this in a terminal; it asks questions"; docker image inspect "$P" >/dev/null 2>&1 || build; }
+  case "$t" in
+  claude)
+    f=$dir/oauth_token; "${signin[@]}" --tmpfs /etc/claude-code --entrypoint $modules/@anthropic-ai/claude-code/bin/claude.exe "$P" setup-token || die "claude did not finish the login; $nothing"
+    # The terminal may have broken the token into several lines. No line is shown, and none is left for the shell.
+    stty -echo; printf '\nCopy the token shown above (sk-ant-oat...), paste it here and press Enter twice. It is not shown again: '; key=
+    while IFS= read -r line; do line=${line//[[:space:]]/}; if [ -n "$line" ]; then key=$key$line; elif [ -n "$key" ]; then break; fi; done
+    while read -rt 1 line; do :; done; unset line; stty echo; echo
+    [[ "$key" =~ ^sk-ant-oat[A-Za-z0-9_-]{40,250}$ ]] || die "that is not a whole token; $nothing"
+    printf '%s' "$key" > "$f.new" && mv "$f.new" "$f"; unset key ;;
+  codex)
+    f=$dir/auth.json; tmp=$(mktemp -d "$ACCOUNTS/codex/.login.XXXXXX")      # so that a login that breaks off leaves the old one alone
+    "${signin[@]}" --tmpfs /etc/codex -e CODEX_HOME=/a -v "$(realpath "$tmp"):/a" --entrypoint $modules/@openai/codex/bin/codex.js "$P" login --device-auth || true
+    jq -e '.tokens.access_token | length > 0' "$tmp/auth.json" >/dev/null 2>&1 || die "codex did not finish the login; $nothing"
+    mv "$tmp/auth.json" "$f" ;;
+  opencode)
+    f=$dir/auth.json; read -rp "OpenCode Zen (pay as you go) or Go (subscription)? Type zen or go: " s || true
+    [[ "$s" =~ ^(zen|go)$ ]] || die "type zen or go; $nothing"
+    read -rsp "API key from https://opencode.ai/console (it is not shown): " key || true; echo
+    [[ "$key" =~ ^[A-Za-z0-9._-]{20,250}$ ]] || die "that is not an API key; $nothing"
+    printf '%s' "$key" | jq -R --arg service "$s" '{$service, key: .}' > "$f.new" && mv "$f.new" "$f"; unset key ;;
+  esac
+  echo "saved $f"; list=
+  for n in $(names); do
+    [ ! -e "$PROJECTS/$n/unfinished" ] && [ "$(cat "$PROJECTS/$n/$t" 2>/dev/null || echo A)" = "$3" ] || continue
+    ! relogin "$n" || list="$list $n"
+  done
+  [ -z "$list" ] || echo "Orca offers $t with this login after a restart, ./box stop <name> and ./box start <name>, of:$list"
+  docker exec "$P-proxy" test -d "/accounts/$t" 2>/dev/null || echo "Now run ./box up" ;;
+accounts)
+  { printf 'ACCOUNT\tLOGIN UNTIL\tUSED (RESETS)\tSEEN\tPROJECTS\n'
+  for w in claude codex opencode; do
+    all=$(pool $w) || true
+    for a in $(sort -u <(echo "$all") <(cat "$PROJECTS"/*/$w 2>/dev/null)); do      # also one that is gone, but still in use
+      [ -n "$all" ] || [ "$a" != A ] || continue      # only what every new project begins with, for a tool that nobody uses
+      f=$ACCOUNTS/$w/$a; by=
+      for n in $(names); do [ "$(cat "$PROJECTS/$n/$w" 2>/dev/null)" != "$a" ] || by="$by $n"; done
+      if [ $w = claude ]; then login="no end date"; [ -s "$f/oauth_token" ] || login="NO LOGIN"
+      elif [ $w = opencode ]; then login=$(service "$a"); login=${login:-NO LOGIN}; else      # errors of jq could show parts of the token
+        exp=$(jq -r '.tokens.access_token | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson.exp | floor' "$f/auth.json" 2>/dev/null) || exp=
+        login="NO LOGIN"; [ -z "$exp" ] || { login=$(clock "$exp"); [ "$exp" -gt "$(date +%s)" ] || login="EXPIRED $login"; }
+      fi
+      quota=$(jq -r --arg a "$w $a" '.[$a] // empty | ((now - .seen) / 60 | floor) as $m
+        | ([.used | to_entries[] | .key + if .value[1] < now then " reset" else " \(.value[0])% (\(.value[1] | strflocaltime("%m-%d %H:%M")))" end] | join("  "))
+          + "\t" + if $m < 120 then "\($m) min ago" elif $m < 2880 then "\($m / 60 | floor) hours ago" else "\($m / 1440 | floor) days ago" end' "$USAGE/quota.json" 2>/dev/null) || true
+      by=${by# }; printf '%s\t%s\t%s\t%s\n' "$w $a" "$login" "${quota:-not seen yet$'\t'-}" "${by:--}"
+    done
+  done; } | column -t -s $'\t'
+  [ -n "$(pool claude; pool codex; pool opencode)" ] || echo "no logins yet; make one with ./box login claude|codex|opencode A" ;;
+usage)
+  all=$(names | grep -x "${t:-.*}" || true); [ -z "$all" ] || counting $all
+  now=; for n in $all; do now="$now $(basename "$(records "$n")")"; done
+  rows=$(for f in "$USAGE"/*.*.json; do
+    id=$(basename "$f" .json); [[ -e "$f" && ( -z "$t" || "${id%.*}" = "$t" ) ]] || continue
+    jq -ce --arg id "$id" '{$id, days: (.days // {} | map_values(map_values(map(. + 0))))}' "$f" 2>/dev/null || warn "numbers are missing, $f is damaged"
+  done | jq -rn --arg now "$now" --arg only "$t" --arg today "$(date +%F)" "$JQ"'
+    ($today | strptime("%Y-%m-%d") | mktime - 6 * 86400 | strftime("%Y-%m-%d")) as $week | $today[:7] as $month
+
+    # Adds up a list of entries since a day, number by number.
+    | def since($day): map(select(.day >= $day).n) | transpose | map(add);
+    def tokens: .[:3] | add // 0;
+    # Makes a line of the table from the entries that belong to it.
+    def line($project; $what): [$project, $what,
+        (since($today, $week, $month) | if $what == "traffic" then "\(.[0] // 0 | h) in, \(.[1] // 0 | h) out" elif $what | startswith("cost") then (.[0] // 0 | usd) else "\(tokens | h) (+\(.[3] // 0 | h))" end),
+        (since($month) | if $what | startswith("cost") then 0 else .[4] // 0 end | if . > 0 then "\(.) cut off" else "" end)] | @tsv;
+
+    # Read: one entry for each project, day and account, or traffic.
+    [inputs | ((.id | split(".")[0]) + if .id | IN($now | split(" ")[]) then "" else " (deleted)" end) as $project
+      | .days | to_entries[] | select(.key >= $week or .key >= $month) | .key as $day
+      | .value | to_entries[] | {$project, $day, what: .key, kind: (if .key == "traffic" then .key elif .key | startswith("cost ") then "cost" else "tokens" end), n: .value}]
+
+    # Print: one project by account, or all projects, the biggest of this month first, and then the accounts.
+    | if $only != "" then group_by([.project, .what])[] | line(.[0].project; .[0].what)
+      else (group_by(.project) | sort_by(-(map(select(.kind == "tokens")) | since($month) | tokens))[] | group_by(.kind)[] | line(.[0].project; .[0].kind)),
+        (map(select(.kind == "tokens")) | group_by(.what)[] | line("all projects"; .[0].what)),
+        (map(select(.kind == "cost")) | select(length > 0) | line("all projects"; "cost")) end')
+  if [ -z "$rows" ]; then echo "nothing used in the last 7 days or this month"; else
+    printf 'PROJECT\tUSED\tTODAY\t7 DAYS\tTHIS MONTH\n%s\n' "$rows" | column -t -s $'\t'
+    echo "Tokens: input + cache writes + output (+ cache reads, which do not count). Traffic: bytes."
+    costs
+    echo "k, m, g: thousand, million, billion. cut off: answers that ended early and used more than is counted; for opencode that part is a guess."
+  fi
+  for n in $all; do limits "$n"; done ;;
+limit)
+  r=$(records "$t"); v=$(tr KMG kmg <<< "${4:-}")
+  if [ "${3:-}" = disk ]; then
+    [[ "$v" =~ ^([1-9][0-9]{0,3}g|off)$ ]] || die "give a size like 50g, or off"; disks || die "run ./box up first"
+    old=$(disk size "$t")
+    if [ -n "$old" ] && [ "$v" != off ] && [ "${v%g}" -ge "${old%g}" ]; then disk set "$t" "$v" $(room)
+    elif [ "$v" != "${old:-off}" ]; then
+      echo "copying the files of $t, which stops for that; this cannot be cancelled"; trap '' INT TERM HUP; r=0
+      docker stop "$P-$t" >/dev/null 2>&1 || true; docker ps -aq --filter "volume=$P-$t" | xargs -r docker rm -f >/dev/null
+      disk set "$t" "$v" $(room) || r=1; update "$t"; begin "$t"; ! running "$t" || expose "$t"
+      [ $r = 0 ] || die "the disk of $t was not changed"
+    fi
+  elif [ "${3:-}" = cost ]; then
+    if [ "$v" = off ]; then rm -f "$r.cost"
+    elif [[ "$v" =~ ^(0|[1-9][0-9]{0,6})(\.[0-9]{1,2})?$ && "$v" =~ [1-9] ]]; then echo "$v" > "$r.cost"
+    else die "give a limit in US dollars like 200, or off"; fi
+  elif [ -n "${3:-}" ]; then
+    [[ "$3" =~ ^(claude|codex|opencode|traffic)$ ]] || usage
+    if [ "$v" = off ]; then rm -f "$r.$3"
+    elif [[ "$v" =~ ^[1-9][0-9]{0,5}(\.[0-9]+)?[kmg]$ ]]; then bytes "$v" > "$r.$3"
+    else die "give a limit like 800k, 20m or 1.5g (thousand, million, billion), or off"; fi
+    [ "$3" != traffic ] || ! running "$t" || docker exec "$P-$t" pkill -USR1 -u root -f /opt/box/meter.py || true      # reports now and hears of the new limit
+  fi
+  counting "$t"; a=$(limits "$t"; ! running disk || disk list | awk -v p="$t" '$1 == p { print p ": disk " $2 " of " $3 ($4 ? " - FULL" : "") }'); echo "${a:-no limits for $t}"
+  [[ "$a" != *": cost"* ]] || costs ;;
+allow)
+  a=${3:-}; [[ "${4:-}" =~ ^(off)?$ ]] || usage
+  if [ -n "$a" ]; then
+    n='(0|[1-9][0-9]{0,2})'; ok=no; if [[ "$a" =~ ^$n\.$n\.$n\.$n:([1-9][0-9]{0,4})$ && "$a" != 0.* && "$a" != 127.* ]]; then ok=yes
+      for i in 1 2 3 4; do [ "${BASH_REMATCH[i]}" -le 255 ] || ok=no; done; [ "${BASH_REMATCH[5]}" -le 65535 ] || ok=no; fi
+    [ $ok = yes ] || die "give an address like 100.64.0.10:3306"
+    old=$(grep -vxF "$a" "$d/allow" || true); { [ -z "$old" ] || echo "$old"; [ "${4:-}" = off ] || echo "$a"; } > "$d/allow"
+    ! running "$t" || docker exec "$P-$t" /opt/box/firewall
+  fi
+  a=$(tr '\n' ' ' < "$d/allow"); echo "open for $t: ${a:-nothing}" ;;
+port)
+  f=$d/forward; p=${3:-}; [[ "${4:-}" =~ ^(off)?$ ]] || usage; touch "$f"
+  if [ -n "$p" ]; then
+    [[ "$p" =~ ^[1-9][0-9]{3,4}$ && "$p" -ge 1024 && "$p" -le 65535 ]] || die "give a port from 1024 to 65535, for example 8900"
+    if [ "${4:-}" = off ]; then
+      ! grep -qx "$p" "$f" || unforward "$t" "$p" || die "tailscale serve failed; try again"
+      drop "$p" "$f"
+    else
+      if ! grep -qx "$p" "$f"; then
+        ! e=$(taken "$p") || die "$e"
+        echo "$p" >> "$f"; fresh=yes
+      fi
+      forward "$t" "$p" || { [ -z "${fresh:-}" ] || { unforward "$t" "$p"; drop "$p" "$f"; }; die "port $p is not forwarded; if $t has not restarted since the last upgrade, run ./box up first"; }
+    fi
+  fi
+  [ -s "$f" ] || echo "no port of $t is forwarded"
+  for p in $(cat "$f"); do
+    a="127.0.0.1:$p"; [ "$SERVE" != yes ] || [ "$(serve_entry "$p")" != forward ] || a="$a and $ts_name:$p ($ts_ip)"
+    running "$t.$p" || a="NOT WORKING, ./box port $t $p tries again"
+    echo "$t $p: $a"
+  done ;;
+apt)
+  [ -n "${3:-}" ] || { cat "$d/apt"; exit; }
+  for n in "${@:3}"; do [[ "$n" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || die "not a package name: $n"; done
+  echo "installing; if $t is running, it restarts after that"; printf '%s\n' "${@:3}" | sort -u - "$d/apt" > "$d/apt.new"
+  image "$t" "$d/apt.new" || { rm "$d/apt.new"; die "not installed; nothing was changed"; }
+  mv "$d/apt.new" "$d/apt"; update "$t"; begin "$t"
+  ! running "$t" || expose "$t"; echo "installed: ${*:3}" ;;
+bot)      # see rootfs/opt/box/bots.js. Waits for no other ./box, only for another import into the same project
+  running "$t" || die "$t is not running; ./box start $t"
+  f=$(mktemp); trap 'rm -f "$f"' EXIT; r=0; c=(list); [ -z "${3:-}" ] || c=(add "$3")
+  out=$(docker exec -u dev -e HOME=/home/dev "$P-$t" flock -w 60 /home/dev/.config/orca/box-bots.lock timeout -k 10 60 /opt/box/bots.js "${c[@]}" 2>"$f") || r=$?
+  if [ "${c[0]}" = add ]; then [ -z "$out" ] || echo "$t: $out"; elif [ -n "$out" ]; then printf 'TEMPLATE\tSTATE\tFOR\n%s\n' "$out" | column -t -s $'\t'; fi
+  e=$(cat "$f"); new="./box stop $t, then ./box start $t"
+  case $r in 0) ;; 69|126|127) die "$t still runs an older image; run ./box up first" ;; 3) logins "$t"
+      ! grep -qx "$e" "$d/logins" || die "no bot without $e, which Orca in $t does not offer yet. Restart the project: $new. If it is turned off in Orca's settings, turn it on there"
+      [ "$e" != opencode ] || die "no bot without $e, which has no login in $t. First ./box login opencode $(cat "$d/opencode"), then ./box stop $t and ./box start $t"
+      die "no bot without $e, which has no login in $t. docs/usage.md shows how to log in; after that $new" ;;
+    *) die "${e:-Orca in $t gave no answer; try again}" ;; esac ;;
+backup|rm)
+  f=$BACKUPS/$t-$(date +%Y%m%d-%H%M%S).tgz; mkdir -p "$BACKUPS"
+  was=no; ! running "$t" || was=yes                    # after the backup, an error or Ctrl-C it runs again
+  trap 'trap "" INT TERM HUP; rm -f "$f.part"; [ $was = no ] || docker restart "$P-$t" >/dev/null' EXIT      # not start: Docker may still be stopping it
+  docker stop "$P-$t" >/dev/null 2>&1 || true
+  { disks && disk size "$t" | grep . || echo off; } > "$d/disk"      # for a project that is made from this backup
+  tool "$t" tar -C / --numeric-owner --exclude home/.tmp --exclude home/.var-tmp --exclude home/.relay --warning=no-file-ignored --exclude home/dev/.config/orca/serve-supervisor --exclude home/dev/.config/orca/plugins-data/image-cache -czf - project home > "$f.part" && gzip -t "$f.part" && mv "$f.part" "$f" || die "the backup failed; nothing was deleted"
+  echo "saved $f"
+  [ "$cmd" = backup ] || { trap - EXIT; purge "$t"; } ;;
+ls)
+  running proxy || [ -z "$(names)" ] || warn "the login proxy is not running, so claude, codex and opencode get no answer; ./box up starts it"
+  ! disks || running disk || warn "$P-disk is not running, so no project with a disk limit starts after a restart of Docker; ./box up starts it"
+  low; mem=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'); disk=; full=$(! running disk || disk list)
+  for n in $(names); do grep -q "^$n " <<< "$full" || { disk=$(docker system df -v --format '{{range .Volumes}}{{.Name}} {{.Size}}{{println}}{{end}}') || true; break; }; done      # slow, and it fails while Docker deletes an image
+  in=$(for w in claude codex opencode; do for a in $(pool $w); do ! has_login $w "$a" || echo "$w $a"; done; done); none=
+  for n in $(names); do
+    who=; for w in claude codex opencode; do a=$(cat "$PROJECTS/$n/$w" 2>/dev/null) || a=A; [[ $'\n'$in$'\n' = *$'\n'"$w $a"$'\n'* ]] || a=-; who="$who$w $a  "; done
+    [ "$who" != "claude -  codex -  opencode -  " ] || none="$none $n"
+    [ -e "$PROJECTS/$n/unfinished" ] || save_url "$n" || true
+    state=$(docker inspect -f '{{.State.Status}}' "$P-$n" 2>/dev/null || true)
+    [ ! -e "$PROJECTS/$n/stopped" ] || [ "$state" = running ] || state=stopped; [ ! -e "$PROJECTS/$n/unfinished" ] || state=unfinished
+    printf '%-16s %-10s %-44s %smemory %-16s disk %s\n' "$n" "${state:-missing}" "$(address "$n")" "$who" \
+      "$(awk -v c="$P-$n" '$1==c{print $2"/"$4}' <<< "$mem")" "$(awk -v p="$n" '$1==p{print $2"/"$3, $4}' <<< "$full" | grep . || awk -v c="$P-$n" '$1==c{print $2" (no limit)"}' <<< "$disk")"
+  done
+  [ -z "$none" ] || echo "without any login (-), so no bot can answer:$none. ./box login claude|codex|opencode A makes one"
+  for n in $(names); do [ -e "$PROJECTS/$n/unfinished" ] || limits "$n"; done | grep BLOCKED || true ;;
+esac

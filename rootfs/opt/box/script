@@ -1,0 +1,14 @@
+#!/bin/bash
+# script <init.sh|start.sh|check.sh>: runs as dev, for "./box check". init.sh only until it succeeds; start.sh runs already, see service, so this only tells how it went.
+# After an error it prints the end of what the script wrote, without the values of the project, and has its exit code.
+b=~/.box; log=$b/$1.log; pid=/dev/shm/box-script
+run() {
+  ! p=$(cat $pid 2>/dev/null) || kill -- -$p 2>/dev/null      # Ctrl-C ends only ./box, not what it started here
+  cd ~/project; echo $$ > $pid; bash $b/$1 > $log 2>&1 < /dev/null; r=$?; rm $pid; return $r; }
+case $1 in
+  init.sh) [ -e $b/ready ] || { [ ! -e $b/$1 ] || run $1; } && : > $b/ready ;;
+  start.sh) [ ! -e $b/$1 ] || { for i in $(seq 20); do [ ! -e /dev/shm/box-started ] || break; sleep 0.5; done; sleep 1; r=$(cat $b/$1.code 2>/dev/null) || r=0; (exit $r); } ;;
+  *) [ ! -e $b/$1 ] || run $1 ;;
+esac; r=$?
+[ $r = 0 ] || tail -c 100000 $log | jq -Rrs --slurpfile env /run/box/env.json 'reduce ([$env[0][] | select(length > 3)] | sort_by(-length))[] as $v (.; split($v) | join("***"))' | tail -n 20 | cut -c1-500
+exit $r

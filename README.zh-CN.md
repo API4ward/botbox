@@ -15,28 +15,28 @@
 
 ## 用起来是这样
 
-`examples/fruit-shop` 里的包是一家小水果店，用中文写的：一个接待来访者的 bot，一个知道价格的 bot，和它要查的价格服务。输出有删减。
+`examples/fruit-shop.zh-CN` 里的包是一家小水果店：一个接待来访者的 bot，一个知道价格的 bot，和它要查的价格服务。输出有删减。
 
 ```
 $ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
-$ ./box import examples/fruit-shop --env env.yaml
-building the image of fruit-shop, which can take some minutes
+$ ./box import examples/fruit-shop.zh-CN --env env.yaml
+building the image of fruit-shop-zh, which can take some minutes
 ok      values: SHOP_PASSWORD, SHOP_CITY
 ok      bot waiter, model: opencode/claude-haiku-5-5
 ok      bot 水果店员, model: opencode/claude-haiku-5-5
 ok      init.sh
 ok      start.sh
 ok      check.sh
-fruit-shop is ready to use: everything was checked
+fruit-shop-zh is ready to use: everything was checked
 Paste this link in Orca: Settings → Remote Orca Servers → Add Server.
 orca://pair?code=...
 Or open it in a browser:
 http://127.0.0.1:18101/web-index.html#pairing=...
-$ curl -s http://127.0.0.1:8900/prices
-{"city": "Shanghai", "unit": "yuan per kg", "prices": {"apple": 6.5, "banana": 3.8, "watermelon": 2.2}}
+$ curl -s http://127.0.0.1:8901/prices
+{"city": "上海", "unit": "元/公斤", "prices": {"苹果": 6.5, "香蕉": 3.8, "西瓜": 2.2}}
 ```
 
-用浏览器打开链接，两个 bot 就在 Orca 里。它是怎么做成、怎么运行的，见带动图的[示例讲解](examples/fruit-shop/README.zh-CN.md)。
+用浏览器打开链接，两个 bot 就在 Orca 里。它是怎么做成、怎么运行的，见带动图的[示例讲解](examples/fruit-shop.zh-CN/README.md)。
 
 ## 为什么用 botbox
 
@@ -48,8 +48,8 @@ bot 用的是你的登录，而登录不能送人。包里没有登录。对方�
 
 ```
 ./box login codex B
-./box use fruit-shop codex B
-./box limit fruit-shop cost 100
+./box use fruit-shop-zh codex B
+./box limit fruit-shop-zh cost 100
 ```
 
 ### 代码：跟着 bot 一起走
@@ -57,7 +57,7 @@ bot 用的是你的登录，而登录不能送人。包里没有登录。对方�
 要查价格服务的 bot，没有那个服务就没用。代码放在 `code/` 里一起带走。`init.sh` 做一次准备，`start.sh` 跟着项目启动服务，`check.sh` 检查它们能不能用。
 
 ```
-fruit-shop/
+fruit-shop.zh-CN/
   box.json
   Dockerfile
   init.sh  start.sh  check.sh
@@ -79,8 +79,8 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sqlite3
 `waiter` 靠问 `fruit` 来回答来访者，单独一个什么也不知道。包里列出全部 bot，导入时逐个建好并检查。只有新主人知道的值，比如密码，写在 `needs` 里；bot 读得到这些值。
 
 ```
-{ "format": 1, "name": "fruit-shop", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "password for changing prices" } ] }
+{ "format": 1, "name": "fruit-shop-zh", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8901],
+  "needs": [ { "name": "SHOP_PASSWORD", "for": "改价格用的密码，自己想一个" } ] }
 ```
 
 ### 不同在哪里
@@ -97,7 +97,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sqlite3
 ```
 ./box login opencode A
 echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
-./box import examples/fruit-shop --env env.yaml
+./box import examples/fruit-shop.zh-CN --env env.yaml
 ```
 
 第一次还要构建镜像，要几分钟，占约 5 GB 磁盘。缺了什么程序，`./box` 一开始就会说，并写出怎么装。

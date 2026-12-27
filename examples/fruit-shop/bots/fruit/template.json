@@ -1,6 +1,6 @@
 {
-  "name": "水果店员",
-  "for": "查水果价格，按主人的意思改价格",
+  "name": "Fruit seller",
+  "for": "looks up fruit prices, and changes them when the owner says so",
   "agent": "opencode",
   "model": "claude-haiku-5-5"
 }

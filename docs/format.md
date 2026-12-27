@@ -2,7 +2,7 @@
 
 English | [简体中文](format.zh-CN.md)
 
-A `.box` file holds one or more bots, their code and what they need. `examples/fruit-shop` is a complete package that works. The Dockerfile and scripts in a package run on your computer, so import only from people you trust.
+A `.box` file holds one or more bots, their code and what they need. `examples/fruit-shop` is a complete package that works, and `examples/fruit-shop.zh-CN` is the same in Chinese. The Dockerfile and scripts in a package run on your computer, so import only from people you trust.
 
 ## Importing
 
@@ -15,7 +15,7 @@ A `.box` file holds one or more bots, their code and what they need. `examples/f
 
 The project gets the name in the package, or the one you give. An unpacked folder works too. `./box check` checks a project again and first finishes what the import could not.
 
-1. Before anything is created, the import lists everything that is missing: values, logins, or a name or port that is already taken. If a value is missing, it also shows the package's `env.example.yaml`.
+1. Before anything is created, the import lists everything that is missing: values, logins, a name or port that is already taken, or [tools that cannot work in a project](#tools-with-headers). If a value is missing, it also shows the package's `env.example.yaml`.
 2. It copies the code, builds the image, opens the ports, makes the bots, runs the scripts and prints one line for each check. The project is usable if the result is `is ready to use`. Limits are the same as with `./box add`.
 3. If `init.sh` or `check.sh` fails, the project stays, you see the end of the output, and the exit code is not 0. Correct the problem and run `./box check`. It runs `init.sh` again only if it has never succeeded. Ctrl-C during an import leaves nothing behind.
 
@@ -66,8 +66,8 @@ tar -czf fruit-shop.box -C fruit-shop .
 ### box.json
 
 ```
-{ "format": 1, "name": "fruit-shop", "description": "a small fruit shop", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "password for changing prices" }, { "name": "SHOP_CITY", "for": "city", "default": "Shanghai" } ] }
+{ "format": 1, "name": "fruit-shop", "description": "a small fruit shop: waiter talks to visitors, Fruit seller looks up and changes prices", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
+  "needs": [ { "name": "SHOP_PASSWORD", "for": "the password for changing prices; make one up" }, { "name": "SHOP_CITY", "for": "the city", "default": "Shanghai" } ] }
 ```
 
 - `format`, `name` and `bots` are required. `format` is 1.
@@ -78,12 +78,26 @@ tar -czf fruit-shop.box -C fruit-shop .
 ### Bots
 
 ```
-{ "name": "Fruit seller", "for": "knows the prices", "agent": "opencode", "model": "claude-haiku-5-5" }
+{ "name": "Fruit seller", "for": "looks up fruit prices, and changes them when the owner says so", "agent": "opencode", "model": "claude-haiku-5-5" }
 ```
 
 This is `template.json`, which every bot folder must have. `name` can be in any language; without it the folder name is used. `agent` is `claude`, `codex` or `opencode` (the default). Without `model`, or if the account does not offer it, the bot gets the agent's default model; `./box check` reports a model that is not offered. All other files, such as `SOUL.md` and `skills/`, go into the bot's own folder.
 
-A tool in `.orca/bot-tools.json` must not have `headers`: Orca wants to lock them with a keyring, which a project does not have, and then no chat of the bot starts. Use a program that adds the header, as the plugin does.
+#### Tools with headers
+
+A tool in `.orca/bot-tools.json` must not have `headers`: Orca wants to lock them with a keyring, which a project does not have, and then no chat of the bot starts. The import refuses such a package before anything is created, and `./box check` reports it in a project. Both name the bot and the tool, not the header.
+
+The export plugin corrects this by itself. By hand, let a program add the header:
+
+1. Copy `plugin/package/header-tool.js` to `code/header-tool/` in the package, and add `header-tool` to `code` in `box.json`.
+2. Add the key to `needs`, here `MAPS_TOKEN`.
+3. In `.orca/bot-tools.json`, replace `url` and `headers` of the tool with `command` and `args`. `$MAPS_TOKEN` is filled in when the tool starts:
+
+```
+{ "servers": [ { "name": "maps", "command": "node", "args": ["/home/dev/project/header-tool/header-tool.js", "https://maps.example.com/mcp", "Authorization: Bearer $MAPS_TOKEN"] } ] }
+```
+
+In a project that is already there, put the program into `~/project/header-tool/`, change the file that `./box check` names, and add the key to `env.yaml` as described [below](#values-envyaml).
 
 ### Scripts
 

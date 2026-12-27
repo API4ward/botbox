@@ -1,12 +1,12 @@
 # fruit-shop：示例讲解
 
-[English](README.md) | 简体中文
+[English](../fruit-shop/README.md) | 简体中文
 
 一家小水果店。`waiter` 接待来访者，`fruit` 知道价格，价格放在一个小服务里。这一页从建第一个 bot 讲起，一直讲到来访者得到回答。
 
 ![五幕：创建 bot、打包、导入、运行，和一条消息走的路](../../docs/assets/fruit-shop/story.zh-CN.gif)
 
-不能播放动图时，看[静态图](../../docs/assets/fruit-shop/overview.zh-CN.png)。两个 bot 的说明是中文写的，回答用来访者的语言。`fruit` 是文件夹名，在 Orca 里它叫“水果店员”。
+不能播放动图时，看[静态图](../../docs/assets/fruit-shop/overview.zh-CN.png)。bot 用来访者的语言回答。`fruit` 是文件夹名，在 Orca 里它叫“水果店员”。[`examples/fruit-shop`](../fruit-shop/README.md) 是同一个示例的英文版，名字和端口不同，两个可以都导入。
 
 [创建](#1-创建) · [打包](#2-打包) · [导入](#3-导入) · [运行](#4-运行) · [消息](#5-一条消息走的路) · [改成自己的](#改成自己的)
 
@@ -18,7 +18,7 @@
 |---|---|---|
 | `waiter` | 听懂来访者要什么，去问别的 bot，写出回答。别的什么都不能做 | botbox 自带的模板 |
 | `fruit` | 查价格；主人要改时改价格 | `SOUL.md`：它是谁、做什么。`skills/prices/SKILL.md`：怎么改价格 |
-| 价格服务 | 在 8900 端口列出价格、改价格。改价格要密码 | 一个普通的代码文件夹 `shop-api` |
+| 价格服务 | 在 8901 端口列出价格、改价格。改价格要密码 | 一个普通的代码文件夹 `shop-api` |
 
 - `waiter` 看得到别的 bot，每个有一行介绍。`fruit` 的介绍就是它的 `SOUL.md` 标题后面的第一行，所以那里要写清它管什么。
 - `waiter` 只有两个工具：`list_bots` 和 `ask_bot`。它们是 botbox 的一部分。没有 botbox 的 Orca 里没有它们，你可以自己设计一个接待 bot，也可以只在包里写上 `waiter`。
@@ -44,17 +44,24 @@ code/shop-api/         server.py、prices.csv
 
 **手工打包：**
 
-1. 把 bot 文件夹里的 `SOUL.md` 和 `skills/` 复制到 `bots/fruit/`。`MEMORY.md`、`memory/` 和 `bot.json` 不要带，那是这个 bot 的私人记录和 Orca 自己的设置。
+1. 把 bot 文件夹里的 `SOUL.md`、`skills/` 和你为它做的其他文件复制到 `bots/fruit/`，不带密钥。`MEMORY.md`、`memory/`、`bot.json`、`AGENTS.md`、`CLAUDE.md`、`.agents/` 和 `.claude/` 不要带，那是这个 bot 的私人记录和 Orca 自己的文件。指向代码的路径改成 `~/project/shop-api`。
 2. 写 `bots/fruit/template.json`：名字、agent 和模型。
-3. 把代码复制到 `code/shop-api/`，不带 `.env`、`.venv` 和 `node_modules`。
+3. 把代码复制到 `code/shop-api/`，不带 `.git`、`.env`、密钥文件、`.venv`、`node_modules`，也不带 `init.sh` 会做出来的 `shop.db`。
 4. 写 `box.json`、Dockerfile 和几个脚本。这里的都很短，可以照着改。
 5. 打包。在 botbox 文件夹里运行：
 
 ```
-tar -czf fruit-shop.box -C examples/fruit-shop .
+tar -czf fruit-shop.box -C examples/fruit-shop.zh-CN .
 ```
 
-**用导出插件：** 有一个 Orca 插件正在开发，替你做上面这些事：选 bot，得到 `.box`。现在还不能用。
+**用导出插件：** [Orca 插件](../../plugin/README.zh-CN.md)替你做第 1、2、3、5 步，并写好 `box.json`。这家店这样导出：
+
+1. 先在代码的文件夹里放一个 `.env.example`，写上 `SHOP_PASSWORD=` 和 `SHOP_CITY=` 两行。`needs` 里的名字，插件从这个文件、`.env` 和工具的设置里找，不会从 `server.py` 里找。再在那里的 `.gitignore` 里写上 `shop.db`，不然你的价格会一起带走，直到 `init.sh` 重新做出这个文件。
+2. 选“水果店员”。你的 Orca 里也有 `waiter` 时（botbox 项目里就有），一起选上，它会放进包里的 `bots/waiter/`。文件夹的名字和你的 Orca 里一样，不一定叫 `fruit`。没有的话，对方导入以后自己加：`./box bot fruit-shop-zh waiter`。
+3. 加上文件夹 `shop-api`。插件只会自己找到 bot 的文件或 Orca 里提到的文件夹，而 `SOUL.md` 里只写了服务的网址。
+4. 检查：名字改成 `fruit-shop-zh`，给 `SHOP_CITY` 填默认值“上海”，启动命令填 `python3 server.py`，端口填 8901。把这里的 [`init.sh`](init.sh) 和 [Dockerfile](Dockerfile) 的内容填进那两栏，然后导出。
+
+`SHOP_PASSWORD` 由对方填，你的值和 `.env` 都留在你这里。插件不写 `check.sh`，所以导入时会检查值、bot 和另外两个脚本，不检查服务有没有回答。想要这项检查，就把包解开，加上 `check.sh`，再照上面第 5 步打包。
 
 全部文件和字段见[包的格式](../../docs/format.zh-CN.md)。
 
@@ -66,7 +73,7 @@ tar -czf fruit-shop.box -C examples/fruit-shop .
 
 ```
 $ ./box import fruit-shop.box
-box: fruit-shop cannot be created yet, and nothing was changed. First:
+box: fruit-shop-zh cannot be created yet, and nothing was changed. First:
   - SHOP_PASSWORD has no value (改价格用的密码，自己想一个); write a line  SHOP_PASSWORD: value  into a file like env.yaml, and add: --env env.yaml
 
 From the author of the package, to copy into env.yaml and fill in:
@@ -81,7 +88,7 @@ From the author of the package, to copy into env.yaml and fill in:
 $ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
 $ ./box import fruit-shop.box --env env.yaml
 copying the files, Ctrl-C cancels
-building the image of fruit-shop, which can take some minutes
+building the image of fruit-shop-zh, which can take some minutes
 making the bots, and running the scripts of the package, which can take some minutes
 ok      values: SHOP_PASSWORD, SHOP_CITY
 ok      bot waiter, model: opencode/claude-haiku-5-5
@@ -89,7 +96,7 @@ ok      bot 水果店员, model: opencode/claude-haiku-5-5
 ok      init.sh
 ok      start.sh
 ok      check.sh
-fruit-shop is ready to use: everything was checked
+fruit-shop-zh is ready to use: everything was checked
 ...
 ```
 
@@ -97,16 +104,16 @@ fruit-shop is ready to use: everything was checked
 
 1. 把 `code/shop-api` 放到项目的 `~/project/shop-api`，包里其余的放到 `~/.box`；
 2. 照 Dockerfile 构建这个项目的镜像；
-3. 启动容器和里面的 Orca，在这台电脑上打开 8900 端口；
+3. 启动容器和里面的 Orca，在这台电脑上打开 8901 端口；
 4. 建两个 bot，带上模型和文件；
 5. 运行 `init.sh`，然后由 `start.sh` 启动服务，再运行 `check.sh`；
 6. 打印打开这个项目的 Orca 的链接。链接只能用一次，等于密码。
 
-第 4、5 步有失败时，项目留着，那一行写着 `FAILED`。改好以后运行 `./box check fruit-shop`。
+第 4、5 步有失败时，项目留着，那一行写着 `FAILED`。改好以后运行 `./box check fruit-shop-zh`。
 
 ## 4. 运行
 
-**容器** `botbox-fruit-shop` 里有 Orca、两个 bot、价格服务，和 `~/project` 里的代码。它们共用文件，用 127.0.0.1 就能互相访问。
+**容器** `botbox-fruit-shop-zh` 里有 Orca、两个 bot、价格服务，和 `~/project` 里的代码。它们共用文件，用 127.0.0.1 就能互相访问。
 
 **谁启动价格服务？** `start.sh`。项目每次启动时它都运行，但要等 `init.sh` 成功过一次。不用哪个 bot 去启动。停项目时，服务会收到停止信号。改过的价格还在，因为 `shop.db` 在项目自己的磁盘上。
 
@@ -128,12 +135,11 @@ fruit-shop is ready to use: everything was checked
 |---|---|---|---|
 | 1 | 来访者 → `waiter` | Orca 聊天里的一条消息 | 西瓜多少钱？ |
 | 2 | `waiter` → `fruit` | 先用工具 `list_bots` 看有谁，再用工具 `ask_bot` 去问。它运行 `orca-ide orchestration send`，Orca 和 `fruit` 新开一个聊天 | `[Passed on from a visitor who is not your owner.]`（由来访者转来，不是主人说的），和那句问话 |
-| 3 | `fruit` → 价格服务 | `fruit` 照 `SOUL.md` 在终端里运行 `curl` | `GET http://127.0.0.1:8900/prices` |
-| 4 | 价格服务 → `fruit` | HTTP 回答，从 `shop.db` 查出来 | `{"city": "Shanghai", "unit": "yuan per kg", "prices": {"apple": 6.5, "banana": 3.8, "watermelon": 2.2}}` |
+| 3 | `fruit` → 价格服务 | `fruit` 照 `SOUL.md` 在终端里运行 `curl` | `GET http://127.0.0.1:8901/prices` |
+| 4 | 价格服务 → `fruit` | HTTP 回答，从 `shop.db` 查出来 | `{"city": "上海", "unit": "元/公斤", "prices": {"苹果": 6.5, "香蕉": 3.8, "西瓜": 2.2}}` |
 | 5 | `fruit` → `waiter` | `orca-ide orchestration reply`，带着那个问题的编号 | 每公斤 2.2 元 |
 | 6 | `waiter` → 来访者 | 回信作为新消息叫醒 `waiter`，它在原来的聊天里写出回答 | 西瓜每公斤 2.2 元。 |
 
-- 数据里的名字是英文：`apple` 苹果，`banana` 香蕉，`watermelon` 西瓜。`yuan per kg` 是每公斤多少元。`fruit` 的 `SOUL.md` 里也写了。
 - 第 2 步到第 5 步之间，`waiter` 不等着。它这一轮已经结束，回信到了才开始新的一轮。
 - bot 每次思考，都有请求经过登录代理发给模型。价格服务不用模型。
 - 第 2 步方括号里的话告诉 `fruit` 是谁在问。它的 `SOUL.md` 写明：来访者要改价格，不改。这是一句吩咐，不是锁，见[和陌生人说话的 bot](../../docs/security.zh-CN.md#和陌生人说话的-bot)。
@@ -141,7 +147,7 @@ fruit-shop is ready to use: everything was checked
 
 ## 改成自己的
 
-复制文件夹 `examples/fruit-shop`，照这个顺序改：
+复制文件夹 `examples/fruit-shop.zh-CN`，照这个顺序改：
 
 1. `box.json`：`name`、`bots`、`code`、`ports` 和 `needs`。
 2. `bots/fruit/`：改文件夹名；`template.json` 里是名字、agent 和模型，`SOUL.md` 里是它做什么。
@@ -154,6 +160,6 @@ fruit-shop is ready to use: everything was checked
 
 ## 试过什么
 
-在 Docker 里用另一个端口和假的登录实际运行过：给密码和不给密码的导入、价格服务、改价格、重启和 `./box check`。消息的六步也都走过，但用一个脚本代替了模型：用哪个工具、说什么话，是脚本定的。这个示例还没有用真的模型回答过。
+在 Docker 里用另一个端口和假的登录实际运行过：给密码和不给密码的导入、价格服务、改价格、重启和 `./box check`。消息的六步也都走过，但用一个脚本代替了模型：用哪个工具、说什么话，是脚本定的。这个示例还没有用真的模型回答过。导出是用英文版试的：在一个 botbox 项目的 Orca 里，带 `waiter` 和不带各导出一次，直接调用插件，没有在面板里点；两个包都导入成功，价格服务有回答。
 
 图是画的，不是录屏。源文件在 [docs/assets/fruit-shop/src](../../docs/assets/fruit-shop/src)，在那里运行 `node make.mjs` 就能重新生成。

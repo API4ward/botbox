@@ -9,7 +9,7 @@ botbox runs a team of bots in an isolated Docker project. Run every command in t
 - **Deleting**: `./box rm`.
 - **Stopping or restarting**: `./box stop`, `up`, `apt`, `backup`, and `limit <name> disk` with a smaller size or `off`.
 - **Opening something**: `./box allow`, `./box port`.
-- **Importing** any package other than the example here. Its Dockerfile and scripts run on this computer.
+- **Importing** any package other than the two examples here. Its Dockerfile and scripts run on this computer.
 
 Never read or print `accounts/`, `env.yaml`, `projects/*/env.yaml` or `projects/*/key`. Do not use `docker` commands to repair or remove `botbox-*` (in an older installation `projectbox-*`) containers and volumes; they hold the projects' files.
 
@@ -44,6 +44,8 @@ Never read or print `accounts/`, `env.yaml`, `projects/*/env.yaml` or `projects/
    ```
    ./box import examples/fruit-shop --env env.yaml
    ```
+
+   For a person who reads Chinese, `examples/fruit-shop.zh-CN` is the same in Chinese. Its project is called `fruit-shop-zh` and its port is 8901; use these below.
 
    Success: exit code 0 and the line `fruit-shop is ready to use: everything was checked`. If it says `cannot be created yet`, nothing was changed; do what the list says and run it again. If it says `NOT ready to use`, the project exists; correct the lines with `FAILED`, then run `./box check fruit-shop`.
 

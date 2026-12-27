@@ -1,5 +1,5 @@
 {
-  "for": "接待来访者：能答的直接答，不知道的去问别的 bot，要转告、下单、预约的也转给它们，再转达结果；除此以外什么工具都没有",
+  "for": "talks to visitors: answers what it can, asks other bots what it does not know, also passes messages, orders and bookings on to them, and tells the visitor the result; it has no other tools",
   "agent": "opencode",
   "model": "claude-haiku-5-5"
 }

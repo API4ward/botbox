@@ -1,12 +1,12 @@
 {
   "format": 1,
   "name": "fruit-shop",
-  "description": "一家小水果店：waiter 接待来访者，水果店员查价格、改价格",
+  "description": "a small fruit shop: waiter talks to visitors, Fruit seller looks up and changes prices",
   "bots": ["waiter", "fruit"],
   "code": ["shop-api"],
   "ports": [8900],
   "needs": [
-    { "name": "SHOP_PASSWORD", "for": "改价格用的密码，自己想一个" },
-    { "name": "SHOP_CITY", "for": "所在城市", "default": "Shanghai" }
+    { "name": "SHOP_PASSWORD", "for": "the password for changing prices; make one up" },
+    { "name": "SHOP_CITY", "for": "the city", "default": "Shanghai" }
   ]
 }

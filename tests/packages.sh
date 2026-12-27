@@ -4,7 +4,7 @@ shop() {   # shop <name>: a computer without projects, with a login, the example
   computer "$1"; x=$H/x; rm -r "$H/projects/shop"; login_there; echo 'SHOP_PASSWORD: SECRET-123' > "$H/env.yaml"; : > "$H/log"; package; }
 login_there() { echo '{"service":"zen","key":"sk-fake"}' > "$H/accounts/opencode/A/auth.json"; }
 edit() { jq "$1" "$x/${2:-box.json}" > "$H/new" && mv "$H/new" "$x/${2:-box.json}"; }
-package() { rm -rf "$x"; cp -R examples/fruit-shop "$x"; edit ".ports = [28900]"; }      # a fresh copy of the example, with a port that nobody here uses
+package() { rm -rf "$x"; cp -R "examples/fruit-shop${1:-}" "$x"; edit ".ports = [28900]"; }      # a fresh copy of the example, or with .zh-CN of the Chinese one, with a port that nobody here uses
 nothing() { [ -z "$(ls "$H/projects")" ] && no grep -E "^(build |create|run|network create|volume create)" "$H/log"; }      # was created
 refused() {   # refused <message> <arguments of import>
   local want=$1 o; shift; if o=$(run import "$@" 2>&1); then echo "not refused: $want"; return 1; fi
@@ -14,7 +14,7 @@ yaml() { printf "$2" > "$H/bad.yaml"; refused "$1" "$x" --env "$H/bad.yaml"; }  
 
 needs() {
   shop needs; rm "$H/accounts/opencode/A/auth.json"
-  together() { local w; for w in "SHOP_PASSWORD has no value (改价格用的密码" "./box login opencode A" "add: --env env.yaml"; do refused "$w" "$x" || return 1; done; no has "SHOP_CITY has" run import "$x"; }
+  together() { local w; for w in "SHOP_PASSWORD has no value (the password for changing prices" "./box login opencode A" "add: --env env.yaml"; do refused "$w" "$x" || return 1; done; no has "SHOP_CITY has" run import "$x"; }
   ok "import: all that is missing is said together, and how to get it" together
   ok "import: a copy of env.example.yaml that nobody filled in has no values" refused "SHOP_PASSWORD has no value" "$x" --env "$x/env.example.yaml"
   login_there; mkdir "$H/projects/taken"; also() { has "already a project taken" run import "$x" taken && has "SHOP_PASSWORD has" run import "$x" taken; }; ok "import: also a name that is taken" also; rmdir "$H/projects/taken"
@@ -22,7 +22,12 @@ needs() {
   ok "import: something else than a package, or wrong arguments" other
   echo 'OTHER: SECRET' >> "$H/env.yaml"; good() { local o; o=$(run import "$x" --env "$H/env.yaml" 2>&1); [[ "$o" == *"project gets it too: OTHER."* && "$o" != *SECRET* ]] && grep -q "^build " "$H/log" || { echo "$o"; return 1; }; }
   ok "import: a good package passes, with a word about a name that is not in needs" good
-  later() { local e=$H/projects/fruit-shop/env.yaml; has "ok      values: SHOP_PASSWORD, SHOP_CITY" run check fruit-shop && sed '/^SHOP_CITY/d' "$e" > "$H/new" && mv "$H/new" "$e" && has "FAILED  SHOP_CITY has no value (所在城市)" run check fruit-shop &&
+  rm -r "$H"/projects/*; : > "$H/log"; package .zh-CN; ok "import: so does the example in Chinese" good; package
+  same() { local a=examples/fruit-shop f; diff <(cd $a && find . | sort) <(cd $a.zh-CN && find . | sort) && for f in Dockerfile init.sh start.sh check.sh code/shop-api/server.py; do diff <(code $a/$f) <(code $a.zh-CN/$f | sed "s/8901/8900/; s/苹果/apple/; s|元/公斤|yuan per kg|") || return 1; done
+    [ "$(jq -s 'map(.name, .ports[]) | unique | length' $a/box.json $a.zh-CN/box.json)" = 4 ]; }
+  code() { sed '/^#/d; /^"""/,/"""$/d; s/ *# .*//' "$1"; }      # without comments
+  ok "the two examples have the same files and code, but not the same name and port" same
+  later() { local e=$H/projects/fruit-shop/env.yaml; has "ok      values: SHOP_PASSWORD, SHOP_CITY" run check fruit-shop && sed '/^SHOP_CITY/d' "$e" > "$H/new" && mv "$H/new" "$e" && has "FAILED  SHOP_CITY has no value (the city)" run check fruit-shop &&
     echo '- SECRET' >> "$e" && has "env.yaml: line 2: lists" run check fruit-shop && no has SECRET run check fruit-shop; }
   mkdir -p "$H/projects/fruit-shop"; cp "$x/box.json" "$H/projects/fruit-shop"; printf '%s\n' 'SHOP_PASSWORD: SECRET-123' 'SHOP_CITY: x' > "$H/projects/fruit-shop/env.yaml"; for i in port key limits claude codex opencode scripts; do echo 18101 > "$H/projects/fruit-shop/$i"; done
   ok "check: a value that is gone from env.yaml, and a mistake in it" later
@@ -41,6 +46,10 @@ mistakes() {
   format() { wrong "knows only format 1" edit .format=2 && wrong "knows only format 1" edit 'del(.format)' && wrong "not a JSON object" cp README.md "$x/box.json" && wrong "no box.json" rm "$x/box.json"; }; ok "import: another format is refused, and says so" format
   lists() { wrong "name is made of" edit '.name="X"' && wrong "bots must list" edit '.bots=[]' && wrong "bots must list" edit '.bots=["../x"]' && wrong "code must list" edit '.code=["a/b"]' && wrong "ports must be" edit '.ports=[80]' && wrong "needs must be" edit '.needs[1].default=5' && wrong "PATH belongs" edit '.needs[0].name="PATH"'; }
   ok "import: wrong names and values in box.json" lists
+  headers() { local f=bots/fruit/.orca/bot-tools.json; package; mkdir "$x/bots/fruit/.orca"; echo '{"servers":[{"name":"shop","command":"x","args":[]},{"name":"plain","url":"https://h/mcp","headers":{}},{"name":"maps","url":"https://h/SECRET","headers":{"X":"SECRET"}},{"name":"mail","url":"https://h/mcp","headers":{"Y":"$SECRET"}}]}' > "$x/$f"
+    refused "bot fruit: these tools in $f have headers: \"maps\", \"mail\". Orca" "$x" --env "$H/env.yaml" && refused "SHOP_PASSWORD has no value" "$x" && refused "\"mail\". Orca" "$x" && edit '.servers |= map(select(.headers.X or .headers.Y | not))' $f && refused "SHOP_PASSWORD has no value" "$x" && no has "have headers" run import "$x" &&
+    echo '{"servers":"SECRET"}' > "$x/$f" && refused "$f is not JSON with a list of servers" "$x" --env "$H/env.yaml"; }
+  ok "import: tools with headers are named, with the bot and together with what else is missing, before anything is created" headers
   folders() { wrong "bot nope is in box.json" edit '.bots+=["nope"]' && wrong "code/nope is in box.json" edit '.code+=["nope"]' && wrong "bots/fruit is in the package, but" edit '.bots=["waiter"]'; }; ok "import: box.json and the folders do not agree" folders
   templates() { local f=bots/fruit/template.json; wrong "agent is claude" edit '.agent="gemini"' $f && wrong "two bots have the name" edit '.name="Waiter"' $f && wrong "one line" edit '.name="a\nb"' $f && wrong "must begin with FROM botbox" cp Dockerfile "$x/Dockerfile"; }; ok "import: mistakes in a bot and in the Dockerfile" templates
 }
@@ -78,5 +87,5 @@ C
   downloads() { refused "is a web page, not a package" https://example.com/page.box && refused "from https://example.com/gone.box failed: curl: (22)" "https://u:SECRET@example.com/gone.box?key=SECRET" || return 1
     local o; o=$(run import "https://u:SECRET@example.com/fruit.box?key=SECRET" 2>&1); [[ "$o" == *"downloading https://example.com/fruit.box"* && "$o" != *SECRET* ]] && grep -x https://example.com/fruit.box "$H/projects/fruit-shop/source" || { echo "$o"; return 1; }; }
   ok "import: a file from an address; a web page and a wrong address are refused, and no key is printed" downloads
-  edit 'del(.needs[0].default)'; COPYFILE_DISABLE=1 tar -czf "$H/fruit.box" -C "$x" .; rm -rf "$H"/projects/*; : > "$H/log"; ok "import: from far away the example for env.yaml is shown when a value is missing" eval 'refused "SHOP_PASSWORD has no value" https://example.com/fruit.box && refused "# 所在城市；不填就是 Shanghai" https://example.com/fruit.box'
+  edit 'del(.needs[0].default)'; COPYFILE_DISABLE=1 tar -czf "$H/fruit.box" -C "$x" .; rm -rf "$H"/projects/*; : > "$H/log"; ok "import: from far away the example for env.yaml is shown when a value is missing" eval 'refused "SHOP_PASSWORD has no value" https://example.com/fruit.box && refused "# The city; without it, Shanghai" https://example.com/fruit.box'
 }

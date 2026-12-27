@@ -67,7 +67,7 @@ const ways = { visitor: [[196, 212], [264, 212]], bots: [[396, 212], [512, 212]]
 const wires = { model: line([[638, 212], [740, 212]], "p") + line([[835, 248], [835, 338]], "p") };
 const place = (w, hot) => card(214, 96, 446, 342, "proj") + text(437, 124, w.container, "t") + card(236, 140, 402, 142) + text(437, 163, w.orca, "s") +
   line([[172, 212], [288, 212]], "w") + line([[372, 212], [536, 212]], "w") + line([[578, 254], [578, 342]], "w") +
-  bot(330, 212, "waiter", hot === "visitor" || hot === "bots") + bot(578, 212, "fruit", hot === "bots" || hot === "service") + label(476, 342, 164, 72, w.service, ":8900", "card", hot === "service") +
+  bot(330, 212, "waiter", hot === "visitor" || hot === "bots") + bot(578, 212, "fruit", hot === "bots" || hot === "service") + label(476, 342, 164, 72, w.service, ":" + w.port, "card", hot === "service") +
   card(236, 342, 158, 72) + text(315, 373, "start.sh", "m") + text(315, 396, w.starts, "s") + line([[394, 378], [470, 378]], "a") +
   label(32, 176, 140, 72, w.visitor, w.chat, "card", hot === "visitor") + label(740, 176, 190, 72, w.proxy, w.holds, "key") + label(740, 338, 190, 72, w.model, w.account, "key");
 

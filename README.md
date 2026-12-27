@@ -15,7 +15,7 @@ To pack your own, use the [Orca plugin](plugin/README.md): choose the bots, and 
 
 ## What it looks like
 
-The package in `examples/fruit-shop` is a small shop, written in Chinese: a bot for visitors, a bot that knows the prices, and the price service it asks. Output shortened.
+The package in `examples/fruit-shop` is a small shop: a bot for visitors, a bot that knows the prices, and the price service it asks. `examples/fruit-shop.zh-CN` is the same in Chinese. Output shortened.
 
 ```
 $ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
@@ -23,7 +23,7 @@ $ ./box import examples/fruit-shop --env env.yaml
 building the image of fruit-shop, which can take some minutes
 ok      values: SHOP_PASSWORD, SHOP_CITY
 ok      bot waiter, model: opencode/claude-haiku-5-5
-ok      bot 水果店员, model: opencode/claude-haiku-5-5
+ok      bot Fruit seller, model: opencode/claude-haiku-5-5
 ok      init.sh
 ok      start.sh
 ok      check.sh
@@ -80,7 +80,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sqlite3
 
 ```
 { "format": 1, "name": "fruit-shop", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "password for changing prices" } ] }
+  "needs": [ { "name": "SHOP_PASSWORD", "for": "the password for changing prices; make one up" } ] }
 ```
 
 ### What is different

@@ -1,12 +1,12 @@
 # fruit-shop: the example, explained
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](../fruit-shop.zh-CN/README.md)
 
 A small fruit shop. `waiter` talks to visitors, `fruit` knows the prices, and a small service keeps them. This page follows the example from the first bot to an answer.
 
 ![The five acts: create the bots, pack them, import them, run them, and the way of one message](../../docs/assets/fruit-shop/story.gif)
 
-The same as a [still picture](../../docs/assets/fruit-shop/overview.png). The bots are written in Chinese and answer in the visitor's language. In Orca, `fruit` has the name 水果店员, "fruit seller".
+The same as a [still picture](../../docs/assets/fruit-shop/overview.png). The bots answer in the visitor's language. `fruit` is the name of the folder; in Orca the bot is called Fruit seller. [`examples/fruit-shop.zh-CN`](../fruit-shop.zh-CN/README.md) is the same example in Chinese, with another name and port, so both can be imported.
 
 [Create](#1-create) · [Pack](#2-pack) · [Import](#3-import) · [Run](#4-run) · [Message](#5-the-way-of-a-message) · [Make it yours](#make-it-yours)
 
@@ -44,9 +44,9 @@ There is no `bots/waiter/`. `box.json` names `waiter`, and the template of botbo
 
 **By hand:**
 
-1. Copy `SOUL.md` and `skills/` from the bot's folder to `bots/fruit/`. Leave out `MEMORY.md`, `memory/` and `bot.json`: they are the bot's private notes and Orca's own settings.
+1. Copy `SOUL.md`, `skills/` and what else you made for the bot from its folder to `bots/fruit/`, without keys. Leave out `MEMORY.md`, `memory/`, `bot.json`, `AGENTS.md`, `CLAUDE.md`, `.agents/` and `.claude/`: they are the bot's private notes and Orca's own files. Paths to the code become `~/project/shop-api`.
 2. Write `bots/fruit/template.json` with the name, agent and model.
-3. Copy the code to `code/shop-api/`, without `.env`, `.venv` or `node_modules`.
+3. Copy the code to `code/shop-api/`, without `.git`, `.env`, key files, `.venv`, `node_modules` or `shop.db`, which `init.sh` makes.
 4. Write `box.json`, the Dockerfile and the scripts. The ones here are short; start from them.
 5. Pack the folder. In the botbox folder:
 
@@ -54,7 +54,14 @@ There is no `bots/waiter/`. `box.json` names `waiter`, and the template of botbo
 tar -czf fruit-shop.box -C examples/fruit-shop .
 ```
 
-**With the export plugin:** an Orca plugin that does this for you is being made: choose the bots, get a `.box`. It is not ready yet.
+**With the export plugin:** the [Orca plugin](../../plugin/README.md) does steps 1 to 3 and 5, and writes `box.json`. For this shop:
+
+1. Before you start, put a file `.env.example` with the lines `SHOP_PASSWORD=` and `SHOP_CITY=` into the folder of the code. The plugin takes the names in `needs` from there, from `.env` and from the settings of the tools. It does not read them out of `server.py`. Name `shop.db` in a `.gitignore` there, or your prices go along until `init.sh` makes the file anew.
+2. Choose the bot Fruit seller. If your Orca has `waiter` too, as in a botbox project, choose it as well; it then goes along in `bots/waiter/`. The folders are called as in your Orca, for example `bots/fruit-seller/`. Otherwise the other person adds it after the import: `./box bot fruit-shop waiter`.
+3. Add the folder `shop-api`. The plugin finds by itself only folders that the bot's files or Orca name, and `SOUL.md` names just the address of the service.
+4. Review: set the name to `fruit-shop`, give `SHOP_CITY` the default `Shanghai`, and enter the start command `python3 server.py` and the port 8900. Put the lines of [`init.sh`](init.sh) and the [Dockerfile](Dockerfile) here into those two fields. Then export.
+
+The other person fills in `SHOP_PASSWORD`; its value and `.env` stay with you. The plugin writes no `check.sh`, so the import checks the values, the bots and the other scripts, but not that the service answers. If you want that, unpack the file, add `check.sh`, and pack it again as in step 5 above.
 
 All files and fields are in the [package format](../../docs/format.md).
 
@@ -67,13 +74,13 @@ The other person needs [botbox](../../README.md#quick-start) and an OpenCode log
 ```
 $ ./box import fruit-shop.box
 box: fruit-shop cannot be created yet, and nothing was changed. First:
-  - SHOP_PASSWORD has no value (改价格用的密码，自己想一个); write a line  SHOP_PASSWORD: value  into a file like env.yaml, and add: --env env.yaml
+  - SHOP_PASSWORD has no value (the password for changing prices; make one up); write a line  SHOP_PASSWORD: value  into a file like env.yaml, and add: --env env.yaml
 
 From the author of the package, to copy into env.yaml and fill in:
 ...
 ```
 
-After that comes the package's `env.example.yaml`, left out here. The text in brackets is `for` in `box.json`: "the password for changing prices, make one up".
+After that comes the package's `env.example.yaml`, left out here. The text in brackets is `for` in `box.json`.
 
 **Then it creates the project:**
 
@@ -85,7 +92,7 @@ building the image of fruit-shop, which can take some minutes
 making the bots, and running the scripts of the package, which can take some minutes
 ok      values: SHOP_PASSWORD, SHOP_CITY
 ok      bot waiter, model: opencode/claude-haiku-5-5
-ok      bot 水果店员, model: opencode/claude-haiku-5-5
+ok      bot Fruit seller, model: opencode/claude-haiku-5-5
 ok      init.sh
 ok      start.sh
 ok      check.sh
@@ -153,6 +160,6 @@ Then import the folder itself, without packing it: `./box import my-shop --env e
 
 ## What was tried
 
-The import, with and without the password, the service, a price change, a restart and `./box check` were run in Docker with another port and a made-up login. All six steps of the message were run too, but a script stood in for the model: it chose the tools and the words. No real model has answered in this example's tests.
+The import, with and without the password, the service, a price change, a restart and `./box check` were run in Docker with another port and a made-up login. All six steps of the message were run too, but a script stood in for the model: it chose the tools and the words. No real model has answered in this example's tests. The export was run with the plugin in the Orca of a botbox project, with and without `waiter`, by calling the plugin directly and not by clicking in its panel; both packages were imported, and the service answered.
 
 The pictures are drawn, not recorded. Their source is in [docs/assets/fruit-shop/src](../../docs/assets/fruit-shop/src); `node make.mjs` there makes them again.

@@ -2,20 +2,20 @@
 
 [English](format.md) | 简体中文
 
-一个 `.box` 文件里有一个或多个 bot、它们的代码和依赖。`examples/fruit-shop` 是一个完整的、能用的包。包里的 Dockerfile 和脚本会在你的电脑上运行，只导入信得过的人给的包。
+一个 `.box` 文件里有一个或多个 bot、它们的代码和依赖。`examples/fruit-shop.zh-CN` 是一个完整的、能用的包。包里的 Dockerfile 和脚本会在你的电脑上运行，只导入信得过的人给的包。
 
 ## 导入
 
 ```
 ./box import fruit-shop.box --env env.yaml
 ./box import fruit-shop.box shop2 --env env.yaml
-./box import examples/fruit-shop --env env.yaml
-./box check fruit-shop
+./box import examples/fruit-shop.zh-CN --env env.yaml
+./box check fruit-shop-zh
 ```
 
 项目用包里写的名字，或你给的名字。没打包的文件夹也行。`./box check` 再检查一次，导入时没做完的会先做完。
 
-1. 开始之前，一次说全缺什么：没给的值、没有的登录、被占用的名字或端口。这时什么都还没建。缺值时还会显示包里的 `env.example.yaml`。
+1. 开始之前，一次说全缺什么：没给的值、没有的登录、被占用的名字或端口、[在项目里用不了的工具](#带请求头的工具)。这时什么都还没建。缺值时还会显示包里的 `env.example.yaml`。
 2. 然后放代码、构建镜像、打开端口、建 bot、运行脚本，每项检查打印一行。结果是 `is ready to use` 才算能用。限额和 `./box add` 的一样。
 3. `init.sh` 或 `check.sh` 失败时，项目留着，屏幕上有输出的末尾，退出码不是 0。改好以后运行 `./box check`；`init.sh` 只有从没成功过才会再运行。导入中途按 Ctrl-C，什么都不留下。
 
@@ -66,8 +66,8 @@ tar -czf fruit-shop.box -C fruit-shop .
 ### box.json
 
 ```
-{ "format": 1, "name": "fruit-shop", "description": "a small fruit shop", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "password for changing prices" }, { "name": "SHOP_CITY", "for": "city", "default": "Shanghai" } ] }
+{ "format": 1, "name": "fruit-shop-zh", "description": "一家小水果店：waiter 接待来访者，水果店员查价格、改价格", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8901],
+  "needs": [ { "name": "SHOP_PASSWORD", "for": "改价格用的密码，自己想一个" }, { "name": "SHOP_CITY", "for": "所在城市", "default": "上海" } ] }
 ```
 
 - 必须有 `format`、`name` 和 `bots`。`format` 是 1。
@@ -78,12 +78,26 @@ tar -czf fruit-shop.box -C fruit-shop .
 ### bot
 
 ```
-{ "name": "Fruit seller", "for": "knows the prices", "agent": "opencode", "model": "claude-haiku-5-5" }
+{ "name": "水果店员", "for": "查水果价格，按主人的意思改价格", "agent": "opencode", "model": "claude-haiku-5-5" }
 ```
 
 这是 `template.json`，每个 bot 文件夹里都要有。`name` 用什么语言都行，不写就用文件夹名。`agent` 是 `claude`、`codex` 或 `opencode`（默认）。不写 `model`，或账号里没有它，bot 就用这个 agent 的默认模型；账号里没有的模型，`./box check` 会说。其他文件，如 `SOUL.md` 和 `skills/`，都放进 bot 自己的文件夹。
 
-`.orca/bot-tools.json` 里的工具不能有 `headers`：Orca 要用系统钥匙串锁住它，项目里没有钥匙串，这个 bot 的聊天就都启动不了。换成一个会加请求头的程序，插件就是这样做的。
+#### 带请求头的工具
+
+`.orca/bot-tools.json` 里的工具不能有 `headers`：Orca 要用系统钥匙串锁住它，项目里没有钥匙串，这个 bot 的聊天就都启动不了。这样的包，导入时在建任何东西之前就会拒绝；已经建好的项目，`./box check` 会报出来。两处都只说是哪个 bot、哪个工具，不显示请求头。
+
+用导出插件打包会自动改好。手工改的话，让一个程序来加请求头：
+
+1. 把 `plugin/package/header-tool.js` 复制到包里的 `code/header-tool/`，并在 `box.json` 的 `code` 里加上 `header-tool`。
+2. 在 `needs` 里加上密钥的名字，这里是 `MAPS_TOKEN`。
+3. 在 `.orca/bot-tools.json` 里，把这个工具的 `url` 和 `headers` 换成 `command` 和 `args`。`$MAPS_TOKEN` 在工具启动时填入：
+
+```
+{ "servers": [ { "name": "maps", "command": "node", "args": ["/home/dev/project/header-tool/header-tool.js", "https://maps.example.com/mcp", "Authorization: Bearer $MAPS_TOKEN"] } ] }
+```
+
+已经建好的项目，把程序放进 `~/project/header-tool/`，修改 `./box check` 说的那个文件，再按[下面](#要填的值envyaml)的办法把密钥加进 `env.yaml`。
 
 ### 脚本
 
@@ -107,8 +121,8 @@ tar -czf fruit-shop.box -C fruit-shop .
 每行一个 `NAME: value`，可以有空行和 `#` 注释。
 
 ```
-SHOP_PASSWORD: 'single quotes for special characters; two of them, '', mean one'
-SHOP_CITY: Shanghai        # a space must follow the colon
+SHOP_PASSWORD: '有特殊字符就用单引号；两个 '' 表示一个'
+SHOP_CITY: 上海        # 冒号后面要有空格
 ```
 
 - 值都当文字，`yes`、`007` 原样不变。双引号里 `\n` 是换行。嵌套、列表和多行的写法不支持，会说是第几行。冒号后面空着等于没给，要空的值就写 `""`。

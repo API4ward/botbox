@@ -1,9 +1,8 @@
-"""价格服务。GET /prices 列出价格；POST /prices?fruit=apple&yuan=7 改价格，要带密码：X-Password。
-The price service. GET /prices lists the prices; POST /prices?fruit=apple&yuan=7 changes one and needs the password in X-Password.
-SHOP_CITY 和 SHOP_PASSWORD 是 box.json 的 needs 里要的值，botbox 把它们放进环境变量。 / Both are values from needs in box.json; botbox puts them into the environment."""
+"""The price service. GET /prices lists the prices; POST /prices?fruit=apple&yuan=7 changes one and needs the password in X-Password.
+SHOP_CITY and SHOP_PASSWORD are values from needs in box.json; botbox puts them into the environment."""
 import http.server, json, os, pathlib, sqlite3, urllib.parse
 
-DB = pathlib.Path(__file__).with_name("shop.db")      # init.sh 做的 / made by init.sh
+DB = pathlib.Path(__file__).with_name("shop.db")      # made by init.sh
 
 
 class Shop(http.server.BaseHTTPRequestHandler):
@@ -26,6 +25,5 @@ class Shop(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
 
-# 只听 127.0.0.1 就够了：bot 在同一个容器里，box.json 的 ports 让这台电脑也能打开。
 # 127.0.0.1 is enough: the bots are in the same container, and ports in box.json opens it to this computer.
 http.server.ThreadingHTTPServer(("127.0.0.1", 8900), Shop).serve_forever()

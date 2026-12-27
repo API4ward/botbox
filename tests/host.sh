@@ -2,7 +2,7 @@
 # What box itself does on this computer, with stand-ins for docker, tailscale and curl: needs no Docker, creates nothing outside its folder, and takes seconds.
 set -uo pipefail; cd "$(dirname "$0")/.."; W=$(mktemp -d /tmp/pbx-host.XXXXXX); trap 'rm -rf "$W"' EXIT; . tests/common.sh
 for i in jq git openssl column perl script; do command -v $i >/dev/null || { echo "tests: $i is missing"; exit 1; }; done
-export BOX_TAILSCALE=$W/none; D=$PWD; . ./platform.sh      # never the real Tailscale, which box also finds outside PATH
+unset ${!BOX_*}; export BOX_TAILSCALE=$W/none; D=$PWD; . ./platform.sh      # nothing from the shell that starts it, and never the real Tailscale, which box also finds outside PATH
 
 # Every part has a computer of its own: a folder with the only programs that box finds, and settings.
 computer() {   # computer <name>

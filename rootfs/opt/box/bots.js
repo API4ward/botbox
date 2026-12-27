@@ -41,6 +41,14 @@ async function offered(agent) {      // the models of an agent
   let models = []; for (let i = 0; !models.length && i < 5; i++) { if (i) await sleep(1000); models = await list(); }
   return models;
 }
+// What in the tools of a bot keeps all its chats from starting, or "". Orca locks headers with a keyring, which is not here; the same rule is in "missing" of box.
+// Only names, because a header can hold a key.
+function broken(folder) {
+  const file = `${H}/.orca/bots/${folder}/.orca/bot-tools.json`; if (!fs.existsSync(file)) return "";
+  let bad; try { bad = JSON.parse(read(file)).servers.filter(s => "url" in s && s.headers && typeof s.headers === "object" && Object.keys(s.headers).length); } catch { return `${file} is not JSON with a list of servers, and then no chat of the bot starts`; }
+  const names = bad.map(s => JSON.stringify(typeof s.name === "string" ? s.name.slice(0, 64) : "(no name)")).join(", ");
+  return names && `these tools in ${file} have headers: ${names}. Orca cannot lock headers in a project, and then no chat of the bot starts. Let a program add them; see Tools with headers in docs/format.md`;
+}
 async function add(t) {
   const half = waiting().find(w => w[0] === t.id)?.[1]; let bot = (await cli("bot", "list")).bots.find(b => same(b.name, t.name));
   if (bot && bot.id !== half) { wait(t.id); return "exists"; }
@@ -72,12 +80,14 @@ async function add(t) {
   if (cmd === "check") {
     const { bots } = await rpc("bots.list"), models = {};
     for (const id of ids) {
-      const t = all.find(t => t.id === id), bot = t && bots.find(b => same(b.name, t.name)), model = bot?.launch?.model, agent = bot?.agent || t?.agent;
+      const t = all.find(t => t.id === id), bot = t && bots.find(b => same(b.name, t.name)), model = bot?.launch?.model, agent = bot?.agent || t?.agent, tools = bot && broken(bot.folder);
+      if (tools) console.log(`FAILED\tbot ${t.name}: ${tools}`);
       if (model) models[agent] ||= await offered(agent);
-      console.log(!t ? `FAILED\tbot ${id}: its template is gone` : !bot ? `FAILED\tbot ${t.name} is not there; make it with: ./box bot ${require("os").hostname()} ${id}`
+      const line = !t ? `FAILED\tbot ${id}: its template is gone` : !bot ? `FAILED\tbot ${t.name} is not there; make it with: ./box bot ${require("os").hostname()} ${id}`
         : model && !models[agent].includes(model) ? `FAILED\tbot ${t.name}: the login of ${agent} has no model ${model}; choose another one for this bot in Orca`
         : !model && t.model ? `FAILED\tbot ${t.name}: the login of ${agent} has no model ${t.model}; choose one for this bot in Orca`
-        : `ok\tbot ${t.name}, model: ${model || "the default of " + agent}`);
+        : `ok\tbot ${t.name}, model: ${model || "the default of " + agent}`;
+      if (!tools || !line.startsWith("ok")) console.log(line);
     }
     return;
   }

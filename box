@@ -337,12 +337,16 @@ faults() {   # what is wrong with the package in $src, a line each
 }
 template() { local f=$src/bots/$1; [ -d "$f" ] || f=$D/rootfs/opt/box/bots/$1; echo "$f/template.json"; }      # of a bot of the package, or else of the image
 missing() {   # what the package in $src needs before it can become project $t, a line each
-  local n v p; v=$(values "$tmp/env.yaml") || { echo "the values of --env are not usable: $v"; v=; }
+  local n v p f; v=$(values "$tmp/env.yaml") || { echo "the values of --env are not usable: $v"; v=; }
   [ ! -e "$d" ] || echo "there is already a project $t; choose another name: ./box import $file <name>"
   [ -e "$d" ] || ! docker volume inspect "$P-$t" >/dev/null 2>&1 || echo "the Docker volume $P-$t still holds files of an older project; choose another name: ./box import $file <name>"
   [ -z "$v" ] || jq -r --argjson needs "$(jq -c '.needs // []' "$src/box.json")" '. as $v | $needs[] | select(.default == null and $v[.name] == null) | "\(.name) has no value\(if .for then " (\(.for))" else "" end); write a line  \(.name): value  into a file like env.yaml, and add: --env env.yaml"' <<< "$v"
   for n in $(for n in $(jq -r '.bots[]' "$src/box.json"); do jq -r '.agent // "opencode"' "$(template "$n")"; done | sort -u); do
     has_login "$n" A || echo "no login for $n, which a bot needs: ./box login $n A"; done
+  for n in $(jq -r '.bots[]' "$src/box.json"); do f=$(template "$n"); f=${f%/*}/.orca/bot-tools.json; [ -f "$f" ] || continue      # Orca locks headers with a keyring, or starts no chat; the same rule is in bots.js
+    jq -r --arg n "$n" '[.servers[] | select(has("url") and (.headers | type == "object" and length > 0)) | .name | strings // "(no name)" | .[:64] | tojson] | select(length > 0) |
+      "bot \($n): these tools in bots/\($n)/.orca/bot-tools.json have headers: \(join(", ")). Orca cannot lock headers in a project, and then no chat of the bot starts. Let a program add them, or pack the bot with the export plugin; see Tools with headers in docs/format.md"' "$f" 2>/dev/null ||
+      echo "bot $n: bots/$n/.orca/bot-tools.json is not JSON with a list of servers, and then no chat of the bot starts"; done
   for p in $(jq -r '.ports[]?' "$src/box.json"); do ! n=$(taken "$p") || echo "$n; the package needs port $p, so close or stop what has it"; done
 }
 check() {   # check <project>: a line for each thing that a project of ./box import needs; runs init.sh first if it has not succeeded yet

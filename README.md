@@ -2,93 +2,85 @@
 
 English | [简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Documentation](#documentation)
 
-**botbox is a runtime for bot teams: share a workflow you designed in Orca, and run one that somebody shared with you.**
+**botbox gives you agents as a service on your own computer or server: develop bots in Orca, deploy them to Docker, and they keep running there.**
+
+- **Everything in one Docker runtime:** bots, code, environment and a list of the values to fill in travel in one file. The import says everything that is missing before it creates anything.
+- **Flexible control of AI accounts and usage:** sign in once for each account, change a project's account with one command, see what is left and what each project used, and set a monthly limit.
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/botbox-narrow.svg">
-  <img src="docs/assets/botbox.svg" width="100%" alt="A workflow in Orca, done by several bots, is packed into one .box file with bots, code, environment and needs. On another person's computer, ./box import turns it into an isolated project with Orca, the same bots, code and services. It uses that person's own subscription through a login proxy outside the project, and opens in the browser.">
+  <img src="docs/assets/botbox.svg" width="100%" alt="Left: develop in Orca, then deploy. shop.box with bots, code, environment and needs goes into Docker with ./box import, and backup.tgz moves a whole project. Middle: agents as a service in your Docker, here two isolated projects, each with Orca, its bots, code, tools and services; shop uses claude B, blog uses codex A. A login proxy adds the login, counts usage and checks limits. Right: your AI accounts claude A, claude B, codex A and opencode A; sign in once, use in every project.">
 </picture>
 
-A workflow here is work that a team of bots does together, each with its own part. botbox is currently built on [Orca](https://github.com/stablyai/orca).
+botbox is currently built on [Orca](https://github.com/stablyai/orca): you develop the bots there, and every project runs its own Orca.
 
-To pack your own, use the [Orca plugin](plugin/README.md): choose the bots, and it finds their code and writes the `.box` file. Memory and keys stay on your computer.
+## What you get after deploying
 
-## What it looks like
+- **It keeps running.** After a crash the project starts again by itself, and after a restart of the computer as soon as Docker is back. On a Mac or Windows you [log in first](docs/usage.md#platforms). What you stop with `./box stop` stays stopped.
+- **Its services start with it.** `start.sh` in the package runs at every start, for example for a price service or a web page.
+- **You talk to the bots in the browser** or in the Orca desktop app. `./box link shop` prints the link. It gives full access to the project, so it is for you, not for customers.
+- **Your own page or program can stand in front.** There is no ready-made HTTP API for asking a bot. Code in the project has to do that, with Orca's command line; `./box port shop 8900` then opens its port to this computer and your Tailscale devices.
+- **You can see how it is doing:** `./box ls` shows the state, `./box check shop` tests an imported project, and `./box usage` shows what it used.
 
-The package in `examples/fruit-shop` is a small shop: a bot for visitors, a bot that knows the prices, and the price service it asks. `examples/fruit-shop.zh-CN` is the same in Chinese. Output shortened.
+This is not a cloud service. The bots run on your computer with your accounts, and only while it is on.
 
-```
-$ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
-$ ./box import examples/fruit-shop --env env.yaml
-building the image of fruit-shop, which can take some minutes
-ok      values: SHOP_PASSWORD, SHOP_CITY
-ok      bot waiter, model: opencode/claude-haiku-5-5
-ok      bot Fruit seller, model: opencode/claude-haiku-5-5
-ok      init.sh
-ok      start.sh
-ok      check.sh
-fruit-shop is ready to use: everything was checked
-Paste this link in Orca: Settings → Remote Orca Servers → Add Server.
-orca://pair?code=...
-Or open it in a browser:
-http://127.0.0.1:18101/web-index.html#pairing=...
-$ curl -s http://127.0.0.1:8900/prices
-{"city": "Shanghai", "unit": "yuan per kg", "prices": {"apple": 6.5, "banana": 3.8, "watermelon": 2.2}}
-```
+## Several AI accounts, managed in one place
 
-Open the link and the two bots are there, in Orca, in your browser. How it works, step by step and as an animation: [fruit-shop, explained](examples/fruit-shop/README.md).
+**The trouble.** You have more than one plan for Claude, Codex or OpenCode. When one is used up, you sign out, sign in with another, and later do it all again. You cannot tell which project used how much. And one busy project can use up the quota that all the others need.
 
-## Why botbox
+**With botbox** you sign in once for each account, and then only say which project uses which:
 
-You designed a workflow in Orca, and several bots share the work. How do you pass it on, and how does the other person get it running? Sending the `SOUL.md` files is not enough. Sharing a workflow gets stuck in four places: subscriptions, code, environment, and the other bots it depends on.
+| You want to | Command | What happens |
+|---|---|---|
+| add an account | `./box login claude B` | all projects on this computer can use it |
+| change the account of a project | `./box use shop claude B` | it counts from the next request, without a restart |
+| see what is left | `./box accounts` | for each account: how much of the quota is used, when it resets, and which projects use it |
+| see who used what | `./box usage`<br>`./box usage shop` | tokens, cost and traffic today, in 7 days and this month; for one project, by account and model |
+| keep a project from using too much | `./box limit shop cost 100` | at 100 dollars in a month its AI requests are refused, and the other projects go on |
 
-### Subscriptions: everyone uses their own
+- **You** decide when to change; botbox does not change accounts by itself.
+- A restart is needed in two cases, and `box` says so: a tool gets its first login, or OpenCode changes between Zen and Go. After the second one, also choose the models of the bots again.
+- Cost is calculated from public API prices. With a subscription it shows what the same work would cost there, not your bill.
+- The quota is shown for Claude, Codex and OpenCode Go, as last reported by the service. OpenCode Zen is prepaid, and its balance is only on its web page.
+- Limits are for a project, not for an account. New projects start with 200 dollars a month. The last request can go a little over.
+- The real login never enters a project. A proxy outside adds it to each request.
 
-A bot runs on your login, and you cannot give that away. A package contains no logins. The other person signs in once on their own computer, and all their projects use that login through a proxy; the token itself never enters a project. They can switch accounts and cap the cost for each month.
+More: [logins](docs/usage.md#logins), [usage and limits](docs/usage.md#usage-and-limits).
 
-```
-./box login codex B
-./box use fruit-shop codex B
-./box limit fruit-shop cost 100
-```
+## Bots that also run on the next computer
 
-### Code: it comes with the bots
+**The trouble.** You designed a workflow in Orca, and several bots share the work. Now it should run on another computer, or a colleague wants it. Sending the `SOUL.md` files is not enough: the code that a bot calls is not there, then a program, then an environment variable, then a login, then the other bot that it asks. You find out one error at a time.
 
-A bot that calls your price service is useless without it. The code travels in `code/`. `init.sh` prepares it once, `start.sh` starts its services with the project, and `check.sh` proves that they work.
+**With botbox** a workflow travels with the four things it depends on:
 
-```
-fruit-shop/
-  box.json
-  Dockerfile
-  init.sh  start.sh  check.sh
-  bots/fruit/
-  code/shop-api/
-```
+| It depends on | How botbox handles it |
+|---|---|
+| **subscriptions** | A package contains no logins. Everyone signs in with their own account, and pays with it |
+| **code** | It is in the package. `init.sh` prepares it, `start.sh` starts its services with the project, `check.sh` tests them |
+| **environment** | Every project has Ubuntu, Orca, Claude Code, Codex and OpenCode. The package's `Dockerfile` adds other programs. Passwords and other variables are only named, and the new owner fills them in |
+| **other bots** | The package lists the whole team, and the import makes and checks each bot |
 
-### Environment: the same on every computer
+**Pack it.** With the [export plugin](plugin/README.md) in Orca, choose the bots. It finds their code, points out a bot that you forgot, and writes the `.box` file. The bots' memory stays with you, and you decide about files that seem to hold a key.
 
-"Works on my machine" does not help the other person. Each project is an Ubuntu container with Orca, Claude Code, Codex and OpenCode installed, and the package's Dockerfile adds what else the team needs.
+**Run it.** On the other computer:
 
 ```
-FROM botbox
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sqlite3
+./box import shop.box --env env.yaml
+./box check shop
 ```
 
-### Other bots: the team stays together
+Before it creates anything, the import lists all missing values and logins, and names or ports that are taken. Then it makes the project and checks the bots, scripts and services. `check` does that again at any time.
 
-`waiter` answers visitors by asking `fruit`; alone it knows nothing. A package lists all its bots, and the import creates and checks every one. What only the new owner knows, such as a password, is listed under `needs`; the bots can read these values.
+**Move or save a whole project**, with its conversations and memory:
 
 ```
-{ "format": 1, "name": "fruit-shop", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8900],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "the password for changing prices; make one up" } ] }
+./box backup shop
+./box add shop <file>.tgz
 ```
 
-### What is different
+AI logins are not in a backup, but the project's own passwords are, so keep it to yourself. If the new computer has another kind of processor, [some programs must be installed again](docs/usage.md#moving-to-another-computer).
 
-- You share a whole workflow with its team of bots, not a single bot.
-- The import says what is missing before it creates anything, and checks afterwards that everything works.
-- The workflow runs on the other person's computer, with their subscription, and the bots never see the real login. (With Orca's own **Who can ask**, other people's requests [run on your computer, with your access](https://www.onorca.dev/docs/bots).)
-- Projects are isolated from each other; the bots inside one project work together.
+**Projects stay apart.** Each has its own container, files, and limits for memory, CPU and disk. It cannot reach the other projects or the rest of your computer, apart from [the known gaps](docs/security.md). Bots inside one project work together.
 
 ## Quick start
 
@@ -101,6 +93,20 @@ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
 ```
 
 The first run also builds the image. It takes a few minutes and about 5 GB of disk. If a program is missing, `./box` says so at once and prints how to install it.
+
+The example is a small shop: one bot talks to visitors, one knows the prices, and a price service comes with them. At the end you see this, and a link that opens the project in your browser:
+
+```
+ok      values: SHOP_PASSWORD, SHOP_CITY
+ok      bot waiter, model: opencode/claude-haiku-5-5
+ok      bot Fruit seller, model: opencode/claude-haiku-5-5
+ok      init.sh
+ok      start.sh
+ok      check.sh
+fruit-shop is ready to use: everything was checked
+```
+
+How it is made and how it works, with an animation: [fruit-shop, explained](examples/fruit-shop/README.md).
 
 <details><summary>Mac (Apple silicon)</summary>
 

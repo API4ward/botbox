@@ -2,7 +2,7 @@
 
 English | [简体中文](design.zh-CN.md)
 
-The goal: a workflow that somebody designed in Orca, and that a team of bots does together, should be easy to share and easy to use on another computer, without the first owner's logins and without setup by hand. botbox is currently built on Orca.
+The goal: agents as a service on your own computer or server. Bots that somebody developed in Orca are deployed to Docker and keep running there. Such a team of bots should also be easy to share and to use on another computer, without the first owner's logins and without setup by hand. botbox is currently built on Orca.
 
 ## Parts
 

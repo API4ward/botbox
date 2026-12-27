@@ -2,93 +2,85 @@
 
 [English](README.md) | 简体中文 · [快速开始](#快速开始) · [文档](#文档)
 
-**botbox 是 bot team 的运行环境：把你在 Orca 里设计好的工作流分享出去，也把别人分享的用起来。**
+**botbox 让你在自己的电脑或服务器上提供 agent 服务（agents as a service）：在 Orca 里开发 bot，部署到 Docker 上，持续运行。**
+
+- **一切装进一个 Docker 运行环境**：bot、代码、环境，和还要填什么的清单，都在一个文件里。导入时先检查，缺什么一次说全，再动手建。
+- **灵活管理 AI 账号和用量**：每个账号登录一次，一条命令就能给项目换账号；还剩多少额度、每个项目用了多少，随时能查，也能设每月上限。
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/botbox-narrow.zh-CN.svg">
-  <img src="docs/assets/botbox.zh-CN.svg" width="100%" alt="Orca 里由几个 bot 协作完成的工作流，打包成一个 .box 文件，里面有 bots、code、environment 和 needs。在另一个人的电脑上，./box import 把它变成一个隔离的项目，里面是 Orca、同一组 bot、代码和服务；经项目外面的登录代理使用他自己的订阅，用浏览器打开。">
+  <img src="docs/assets/botbox.zh-CN.svg" width="100%" alt="左边：在 Orca 里开发，再部署。shop.box 里有 bots、code、environment 和 needs，用 ./box import 导入 Docker；backup.tgz 用来搬走整个项目。中间：agent 服务跑在你的 Docker 里，这里是两个互相隔离的项目，各有 Orca、一组 bot、代码、工具和服务；shop 使用 claude B，blog 使用 codex A。登录代理加上登录、统计用量、检查限额。右边：你的 AI 账号 claude A、claude B、codex A、opencode A，登录一次，所有项目都能用。">
 </picture>
 
-这里的工作流，是由一组 bot（bot team）分工协作完成的工作。botbox 目前基于 [Orca](https://github.com/stablyai/orca) 平台。
+botbox 目前基于 [Orca](https://github.com/stablyai/orca)：你在 Orca 里开发 bot，每个项目里也各运行一个 Orca。
 
-打包自己的工作流，用 [Orca 插件](plugin/README.zh-CN.md)：选好 bot，它会找出相关的代码，写成 `.box` 文件。记忆和密钥留在你的电脑上。
+## 部署后得到什么
 
-## 用起来是这样
+- **持续运行。** 项目出错退出后会自己重新启动；电脑重启后，Docker 一起来它就起来，Mac 和 Windows 上要[先登录系统](docs/usage.zh-CN.md#各平台)。用 `./box stop` 停掉的，会一直停着。
+- **服务跟着启动。** 包里的 `start.sh` 在项目每次启动时运行，例如启动价格服务或网页。
+- **在浏览器里和 bot 对话**，用 Orca 桌面版也行。`./box link shop` 打印链接。有了链接就能操作整个项目，所以只给自己用，不要给客户。
+- **前面可以接你自己的网页或程序。** 现在没有现成的 HTTP 接口可以向 bot 提问，要由项目里的代码通过 Orca 的命令行来接；再用 `./box port shop 8900` 开放它的端口，这台电脑和你的 Tailscale 设备就能访问。
+- **随时知道情况。** `./box ls` 看状态，`./box check shop` 检查导入的项目，`./box usage` 看用量。
 
-`examples/fruit-shop.zh-CN` 里的包是一家小水果店：一个接待来访者的 bot，一个知道价格的 bot，和它要查的价格服务。输出有删减。
+这不是云端托管服务：bot 在你自己的电脑上、用你自己的账号运行，电脑开着才能用。
 
-```
-$ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
-$ ./box import examples/fruit-shop.zh-CN --env env.yaml
-building the image of fruit-shop-zh, which can take some minutes
-ok      values: SHOP_PASSWORD, SHOP_CITY
-ok      bot waiter, model: opencode/claude-haiku-5-5
-ok      bot 水果店员, model: opencode/claude-haiku-5-5
-ok      init.sh
-ok      start.sh
-ok      check.sh
-fruit-shop-zh is ready to use: everything was checked
-Paste this link in Orca: Settings → Remote Orca Servers → Add Server.
-orca://pair?code=...
-Or open it in a browser:
-http://127.0.0.1:18101/web-index.html#pairing=...
-$ curl -s http://127.0.0.1:8901/prices
-{"city": "上海", "unit": "元/公斤", "prices": {"苹果": 6.5, "香蕉": 3.8, "西瓜": 2.2}}
-```
+## 多个 AI 账号，在一处管理
 
-用浏览器打开链接，两个 bot 就在 Orca 里。它是怎么做成、怎么运行的，见带动图的[示例讲解](examples/fruit-shop.zh-CN/README.md)。
+**麻烦在哪里。** 你有好几个 Claude、Codex 或 OpenCode 的套餐。一个用完了，就要退出，换另一个登录，过后再换回来。哪个项目用了多少，说不清楚。某个项目跑得太多，还会把大家共用的额度用光。
 
-## 为什么用 botbox
+用 **botbox**，每个账号只登录一次，以后只要说哪个项目用哪个账号：
 
-你在 Orca 里设计好了一套工作流，由几个 bot 分工完成。接下来的问题是：怎么分享给别人，别人拿到后怎么用起来？只发 `SOUL.md` 不够。分享一套工作流，会卡在四个地方：订阅、代码、环境，和它依赖的其他 bot。
+| 想做什么 | 命令 | 结果 |
+|---|---|---|
+| 加一个账号 | `./box login claude B` | 这台电脑上的项目都能用它 |
+| 给项目换账号 | `./box use shop claude B` | 下一次请求就生效，不用重启 |
+| 看还剩多少 | `./box accounts` | 每个账号的额度用了多少、什么时候重置、哪些项目在用 |
+| 看谁用了多少 | `./box usage`<br>`./box usage shop` | 今天、7 天和本月的 token、费用和流量；单看一个项目时，按账号和模型分开列 |
+| 不让一个项目用太多 | `./box limit shop cost 100` | 一个月满 100 美元，就拒绝它的 AI 请求，其他项目照常 |
 
-### 订阅：各用各的
+- 什么时候换账号由**你**决定，botbox 不会自动换。
+- 有两种情况要重启项目，`box` 会说：一种工具第一次有了登录，或者 OpenCode 在 Zen 和 Go 之间切换。后一种还要给 bot 重新选模型。
+- 费用按公开的 API 标价折算。用订阅时，它表示同样的用量按 API 要花多少钱，不是你的账单。
+- 能看额度的是 Claude、Codex 和 OpenCode Go，显示的是服务最近一次报告的数字。OpenCode Zen 是预付费，余额只在它的网页上看得到。
+- 上限是给项目设的，不是给账号设的。新项目默认每月 200 美元。最后一次请求可能超出一点。
+- 真正的登录密钥不进项目，由项目外面的代理加到每次请求上。
 
-bot 用的是你的登录，而登录不能送人。包里没有登录。对方在自己的电脑上登录一次，所有项目都通过一个代理使用它，token 本身不进项目。可以换账号，也可以给每个月的费用设上限。
+详细说明：[登录](docs/usage.zh-CN.md#登录)、[用量和限额](docs/usage.zh-CN.md#用量和限额)。
 
-```
-./box login codex B
-./box use fruit-shop-zh codex B
-./box limit fruit-shop-zh cost 100
-```
+## 换台电脑，bot 照样能跑
 
-### 代码：跟着 bot 一起走
+**麻烦在哪里。** 你在 Orca 里设计好了一套工作流，由几个 bot 分工完成。现在要搬到另一台电脑，或者同事也想用。只发 `SOUL.md` 不够：先是缺 bot 要调用的代码，接着缺程序、缺环境变量、缺登录，最后发现它要问的另一个 bot 也不在。报一次错，才知道缺一样。
 
-要查价格服务的 bot，没有那个服务就没用。代码放在 `code/` 里一起带走。`init.sh` 做一次准备，`start.sh` 跟着项目启动服务，`check.sh` 检查它们能不能用。
+用 **botbox**，工作流依赖的四样东西都有着落：
 
-```
-fruit-shop.zh-CN/
-  box.json
-  Dockerfile
-  init.sh  start.sh  check.sh
-  bots/fruit/
-  code/shop-api/
-```
+| 依赖什么 | botbox 怎么处理 |
+|---|---|
+| **订阅** | 包里没有登录。每个人登录自己的账号，用自己的额度 |
+| **代码** | 就在包里。`init.sh` 做准备，`start.sh` 跟着项目启动服务，`check.sh` 检查能不能用 |
+| **环境** | 每个项目都有 Ubuntu、Orca、Claude Code、Codex 和 OpenCode，还要别的程序就写进包里的 `Dockerfile`。密码等变量只写名字，由新主人填 |
+| **其他 bot** | 包里列出整组 bot，导入时逐个建好并检查 |
 
-### 环境：每台电脑上都一样
+**打包。** 在 Orca 里用[导出插件](plugin/README.zh-CN.md)选好 bot，它会找出相关的代码，提醒你漏选的 bot，写成 `.box` 文件。bot 的记忆不会带走；像是有密钥的文件，由你决定带不带。
 
-“在我这里能跑”帮不了对方。每个项目是一个 Ubuntu 容器，装好了 Orca、Claude Code、Codex 和 OpenCode，还要什么就写进包里的 Dockerfile。
+**使用。** 在另一台电脑上：
 
 ```
-FROM botbox
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sqlite3
+./box import shop.box --env env.yaml
+./box check shop
 ```
 
-### 其他 bot：整组不拆散
+导入时，先一次列出缺的值、缺的登录和被占用的名字或端口，这时什么都还没建。然后才建项目，并检查 bot、脚本和服务。以后随时可以用 `check` 再查一遍。
 
-`waiter` 靠问 `fruit` 来回答来访者，单独一个什么也不知道。包里列出全部 bot，导入时逐个建好并检查。只有新主人知道的值，比如密码，写在 `needs` 里；bot 读得到这些值。
+**搬走或备份整个项目**，连同对话和记忆：
 
 ```
-{ "format": 1, "name": "fruit-shop-zh", "bots": ["waiter", "fruit"], "code": ["shop-api"], "ports": [8901],
-  "needs": [ { "name": "SHOP_PASSWORD", "for": "改价格用的密码，自己想一个" } ] }
+./box backup shop
+./box add shop <file>.tgz
 ```
 
-### 不同在哪里
+备份里没有 AI 账号的登录，但有项目自己的密码，所以不要给别人。新电脑的处理器类型不同时，[有些程序要重新安装](docs/usage.zh-CN.md#搬到另一台电脑)。
 
-- 分享的是一整套工作流和完成它的 bot team，不是单个 bot。
-- 导入前先说缺什么，这时什么都还没建；装好以后检查每一项能不能用。
-- 工作流在对方自己的电脑上跑，用对方自己的订阅，bot 看不到真正的登录密钥。（用 Orca 自带的 **Who can ask**，别人的请求是[在你的电脑上、用你的权限运行](https://www.onorca.dev/docs/bots)的。）
-- 项目之间隔离，同一个项目里的 bot 互相协作。
+**项目之间互相隔离。** 每个项目有自己的容器、文件，和内存、CPU、磁盘上限。除了[已知的漏洞](docs/security.zh-CN.md)，它访问不了其他项目，也访问不了你电脑上的其他东西。同一个项目里的 bot 互相协作。
 
 ## 快速开始
 
@@ -101,6 +93,20 @@ echo 'SHOP_PASSWORD: apple-pie-42' > env.yaml
 ```
 
 第一次还要构建镜像，要几分钟，占约 5 GB 磁盘。缺了什么程序，`./box` 一开始就会说，并写出怎么装。
+
+示例是一家小水果店：一个 bot 接待来访者，一个 bot 知道价格，还带着一个价格服务。最后会看到下面这些，和一个用浏览器打开项目的链接：
+
+```
+ok      values: SHOP_PASSWORD, SHOP_CITY
+ok      bot waiter, model: opencode/claude-haiku-5-5
+ok      bot 水果店员, model: opencode/claude-haiku-5-5
+ok      init.sh
+ok      start.sh
+ok      check.sh
+fruit-shop-zh is ready to use: everything was checked
+```
+
+它是怎么做成、怎么运行的，见带动图的[示例讲解](examples/fruit-shop.zh-CN/README.md)。
 
 <details><summary>Mac（Apple 芯片）</summary>
 

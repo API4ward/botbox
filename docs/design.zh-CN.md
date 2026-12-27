@@ -2,7 +2,7 @@
 
 [English](design.md) | 简体中文
 
-目标：在 Orca 里设计好的一套工作流，由一组 bot（bot team）协作完成，要容易分享，换一台电脑也容易用起来，不带原主人的登录，也不用手工配置。botbox 目前基于 Orca 平台。
+目标：在自己的电脑或服务器上提供 agent 服务（agents as a service）。在 Orca 里开发的 bot，部署到 Docker 上持续运行。这样一组 bot 还要容易分享，换一台电脑也容易用起来，不带原主人的登录，也不用手工配置。botbox 目前基于 Orca 平台。
 
 ## 组成
 

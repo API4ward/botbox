@@ -166,15 +166,21 @@ c = s.create_connection((\"proxy\", 8080)); c.sendall(sys.stdin.buffer.read()); 
   ok "an unknown model is not free" soon eval './box usage d | grep -E "^d +cost gpt-99 +[$]0[.][0-9]*[1-9]"'
 }
 traffic() {
-  eth0() { dev d 'cat /sys/class/net/eth0/statistics/?x_bytes' | paste -sd+ - | bc; }
-  ./box allow d "$MOCK:8000" >/dev/null; docker exec -d -u dev "$P-d" bash -c "curl -sN http://$MOCK:8000/drip >/dev/null; touch /tmp/ended"; dev d "curl -s -o /dev/null http://$MOCK:8000/bytes/3000000"
-  local seen n; seen=$(eth0); reported() { n=$(recorded d traffic); [ "${n% *}" -ge "$seen" ]; }
-  ok "traffic is that of the network interface" eval 'soon reported && [ "${n% *}" -le "$(eth0)" ]'
-  ok "dev cannot send, read or stop the traffic report" eval 'reach d proxy 8080 && no reach d proxy 8081 && dev d "! cat /etc/box/project/meter && ! kill \$(pgrep -u root -f meter.py) && ! touch /home/.blocked && test ! -e /usage"'
+  local before n web=203.0.113.9 all=0; docker exec --privileged "$P-mock" ip addr add $web/32 dev lo      # an address of the internet, played by the mock
+  road() { docker exec --privileged "$P-d" ip route replace $web via "$MOCK"; }; road; ./box allow d "$MOCK:8000" >/dev/null
+  fetch() { dev d "curl -sf -o /dev/null http://$1:8000/bytes/3000000"; }
+  counted() { local t; t=$(date +%s); fresh() { [ "$(cat "$W"/usage/d.*.json | jq '.meter[3]')" -gt "$t" ]; }; soon fresh; n=$(recorded d traffic); n=${n% *}; }
+  start() { counted; before=$n; }; grew() { counted; echo "$((n - before)) bytes more"; [ $((n - before)) -ge "$1" ] && [ $((n - before)) -lt "$2" ]; }
+  visits() { local page="http://127.0.0.1:$(cat "$W/projects/d/port")" i a; a=$(curl -s "$page/web-index.html" | grep -oE '[a-zA-Z0-9_./-]+\.js' | head -1); for i in $(seq 200); do all=$((all + $(curl -so /dev/null -w '%{size_download}' "$page/${a#./}"))); [ $all -lt 3000000 ] || return 0; done; echo "only $all bytes"; return 1; }
+  start; ok "traffic is not what visitors get from Orca, nor what comes from an address of allow" eval 'visits && fetch "$MOCK" && grew 0 1000000'
+  start; ok "it is what comes from the internet, also after the firewall is set again, and what goes to the AI services" eval 'fetch $web && ./box allow d "$MOCK:8000" && fetch $web && grew 6000000 7000000 && start &&
+    dev d "head -c 2000000 /dev/zero | tr \"\\0\" x > /tmp/x; jq -n --rawfile x /tmp/x \"{model: \\\"claude-opus-5-6\\\", messages: [{role: \\\"user\\\", content: \\\$x}]}\" | curl -sf -o /dev/null -H \"X-Box-Key: \$(jq -r .env.ANTHROPIC_AUTH_TOKEN /etc/claude-code/managed-settings.json)\" --json @- http://proxy:8080/claude/v1/messages" && grew 2000000 3000000'
+  docker exec -d -u dev "$P-d" bash -c "curl -sN http://$web:8000/drip >/dev/null; touch /tmp/ended"
+  ok "dev cannot send, read or stop the traffic report" eval 'reach d proxy 8080 && no reach d proxy 8081 && dev d "! cat /etc/box/project/meter && ! kill \$(pgrep -u root -f meter.py) && ! touch /home/.blocked && ! iptables -t mangle -Z && test ! -e /usage"'
   docker exec -d -u dev "$P-d" bash -c 'for f in $(find /run /etc/box /opt/box -readable); do flock $f sleep 999 & done; wait'      # every lock that dev can get
   ./box limit d traffic 1m >/dev/null; ok "over the traffic limit open connections end, and dev cannot hold that up" soon dev d 'test -e /tmp/ended'
-  ok "only Orca and the proxy are reachable, also after allow" eval './box allow d "$MOCK:8000" && no reach d "$MOCK" 8000 && soon has "mock: codexA" codex d hi && answers d && blocked d traffic && has BLOCKED ./box usage d'
-  docker restart "$P-d" >/dev/null; ok "a restart does not open it, a higher limit does" eval 'no reach d "$MOCK" 8000 && ./box limit d traffic 1g && soon reach d "$MOCK" 8000'
+  ok "only Orca and the proxy are reachable, also after allow" eval './box allow d "$MOCK:8000" && no reach d "$MOCK" 8000 && no reach d $web 8000 && soon has "mock: codexA" codex d hi && answers d && blocked d traffic && has BLOCKED ./box usage d'
+  start; docker restart "$P-d" >/dev/null; road; ok "a restart does not open it, a higher limit does, and the counting goes on" eval 'no reach d $web 8000 && ./box limit d traffic 1g && soon reach d $web 8000 && fetch $web && grew 3000000 4000000'
 }
 clock() {
   ok "days and months change at midnight on the host, white space before an answer does not matter, prices are right" docker run --rm -i -v "$W/usage/prices.json:/p.json:ro" -e TZ=America/New_York --entrypoint python3 "$P" -W ignore - <<'E'
@@ -208,8 +214,8 @@ E
 
 # --- disks: on a project e of its own, with 1 GB and the other defaults, and g, which comes back from its backup
 disks() {
-  (unset BOX_MEMORY; BOX_DISK=1g ./box add e >/dev/null 2>&1)
-  ok "a new project has the default limits" eval 'has "8589934592 2000000000" docker inspect -f "{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}" "$P-e" && ./box limit e > "$W/limits" && grep "^e: cost .* of \$200 " "$W/limits" && grep "^e: traffic .* of 50g " "$W/limits" && grep "^e: disk .* of 1g" "$W/limits"'
+  (unset BOX_MEMORY BOX_SWAP; BOX_DISK=1g ./box add e >/dev/null 2>&1)
+  ok "a new project has the default limits" eval 'has "8589934592 17179869184 2000000000" docker inspect -f "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}}" "$P-e" && ./box limit e > "$W/limits" && grep "^e: cost .* of \$200 " "$W/limits" && grep "^e: traffic .* of 50g " "$W/limits" && grep "^e: disk .* of 1g" "$W/limits"'
   ok "dev has no way to the disk itself, the limits or the prices" dev e '! ls /dev/loop* /dev/vd* && ! umount /home && ! mount -o remount /home && ! touch /home/x && test -z "$(find / -name prices.json -o -name "*.img" -o -name "*.cost" 2>/dev/null)"'
   full() { dev e 'echo kept > ~/kept; h=$(sha256sum < ~/.config/orca/orca-data.json); for f in ~/big ~/big2; do head -c 2G /dev/zero 2>&1 > $f | grep "No space left" || exit 1; done; [ "$h" = "$(sha256sum < ~/.config/orca/orca-data.json)" ] && jq -e .repos ~/.config/orca/orca-data.json'; }
   ok "on a full disk Orca's data stays whole, and Orca goes on" eval 'full && answers e && has FULL ./box limit e'

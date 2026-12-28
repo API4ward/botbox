@@ -44,9 +44,9 @@ engine() {
   rm "$H/error"; echo 20.10.24+dfsg1 > "$H/version"; ok "an old Docker is refused" has "needs version 26" run up; echo 26.0.0 > "$H/version"; ok "version 26 is enough" run ls
 }
 net() {
-  computer net; local p=$H/projects; cp -R "$p/shop" "$p/blog"; echo 18102 > "$p/blog/port"; made() { grep "^create .* -p " "$H/log" | grep -oE -- '-p [^ ]*' | sort -u | cut -c4- | xargs; }
+  computer net; local p=$H/projects; cp -R "$p/shop" "$p/blog"; echo 18102 > "$p/blog/port"; echo 2g 1 512m > "$p/blog/limits"; made() { grep "^create .* -p " "$H/log" | grep -oE -- '-p [^ ]*' | sort -u | cut -c4- | xargs; }
   urls() { [ "$(run ls --json | jq -r '.projects[] | .address, .url' | xargs)" = "$1" ]; }
-  ok "without settings projects listen on 127.0.0.1" eval 'run up && [ "$(made)" = "127.0.0.1:18101:6768 127.0.0.1:18102:6768" ] && [ "$(run link shop 2>&1)" = "link: http://127.0.0.1:18101" ] && urls "127.0.0.1 http://127.0.0.1:18102 127.0.0.1 http://127.0.0.1:18101"'
+  ok "without settings projects listen on 127.0.0.1, and only one with a third limit has swap" eval 'with BOX_SWAP=3g up && grep -e "--memory 1g --memory-swap 1g " "$H/log" && grep -e "--memory 2g --memory-swap 2560m " "$H/log" && [ "$(made)" = "127.0.0.1:18101:6768 127.0.0.1:18102:6768" ] && [ "$(run link shop 2>&1)" = "link: http://127.0.0.1:18101" ] && urls "127.0.0.1 http://127.0.0.1:18102 127.0.0.1 http://127.0.0.1:18101"'
   : > "$H/log"; echo 8900 > "$p/shop/forward"
   ok "BOX_LISTEN: Orca and opened ports listen there, up says so, and links and ls know it also later" eval 'has "now listens on 192.0.2.10" with BOX_LISTEN=192.0.2.10 up && [ "$(made)" = "192.0.2.10:18101:6768 192.0.2.10:18102:6768 192.0.2.10:8900:8080" ] && [ "$(run link shop 2>&1)" = "link: http://192.0.2.10:18101" ] && has "shop 8900: 192.0.2.10:8900" run port shop && has " http://192.0.2.10:18101 " run ls && urls "192.0.2.10 http://192.0.2.10:18102 192.0.2.10 http://192.0.2.10:18101"'
   ok "another BOX_LISTEN before link changes nothing, and says what does" has "shop listens on 192.0.2.10, not on 127.0.0.1; ./box up" with BOX_LISTEN=127.0.0.1 link shop

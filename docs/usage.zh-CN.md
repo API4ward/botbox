@@ -36,7 +36,8 @@
 - 复制文件夹时，git 设置和日志里的登录会去掉，别名等少用的 git 设置也不带。`.env`、`.npmrc` 这类文件照原样带进去，不想带就先移走。文件名里有 é、ü 这类字母的，请用 git 地址，否则 git 可能把这些文件当成改过的。
 - 复制来的 `node_modules` 和 `.venv` 是原来那台电脑的，要在项目里重新安装。
 - `add`、`backup` 和 `rm` 可以按 Ctrl-C 取消；`rm` 打印 “saved” 以后就不能取消了。
-- 新项目最多用 8 GB 内存、2 个 CPU、30 GB 磁盘，每月 200 美元、50 GB 流量。这些是上限，不是预留。内存和 CPU 改 `projects/<name>/limits`，再运行 `./box up`；其余用 `./box limit`。
+- 新项目最多用 8 GB 内存、8 GB 交换分区、2 个 CPU、30 GB 磁盘，每月 200 美元、50 GB 流量。这些是上限，不是预留。内存、CPU 和交换分区改 `projects/<name>/limits`，再运行 `./box up`，项目会重启一次；其余用 `./box limit`。
+- `limits` 里依次是内存、CPU 和交换分区，比如 `8g 2 8g`。内存用满后，项目会接着用磁盘上的交换分区，速度变慢；交换分区也用满了，里面的程序才会被结束。第三个值写 `off` 就是不用。旧项目只有两个值，不用交换分区；想用就补上第三个值。所有项目共用电脑的交换分区，电脑没开的话，这个值不起作用。
 
 ## 在项目里
 
@@ -82,7 +83,8 @@
 
 - 限额都按自然月算。`cost` 是美元，claude、codex 和 opencode 合计。`claude`、`codex` 和 `opencode` 是 token 数，`traffic` 是字节数。k、m、g 是千、百万、十亿。`off` 是取消限额。
 - token 算的是没走缓存的输入，加写缓存和输出。读缓存写在括号里，不算。`cut off` 是中途断掉的回答次数，它们实际用得比显示的多。
-- 流量是项目收发的全部，包括 AI 的对话和你打开的 Orca 网页。
+- 流量只算项目自己访问外网的部分，收和发都算，和 AI 服务的对话也算。不算的有：别人或你自己打开 Orca 网页和 `./box port` 开的端口、用 `./box allow` 放行的内网地址，以及项目内部的通信。
+- 2026 年 12 月 28 日之前的版本算的是项目网络连接上的全部流量，连 Orca 网页也算在内。更新文件并运行 `./box up` 后，才开始按新办法算。以前的数字不会改，所以第一个月可能偏多；如果项目因此到了限额，把当月的限额调高就行。
 - token 或费用超了，工具会说明原因，其他照常。限额在每次请求前检查，所以最后一次可能超出一点。流量超了，项目不能上网，`allow` 的地址也不通，但 Orca 和 AI 工具照常。调高限额马上恢复，新的一个月在一分钟内恢复，都不用重启。
 - 费用按公开的 API 标价折算。用订阅的（claude、codex、OpenCode Go），这是等价金额，不是账单。claude 的联网搜索算在内，codex 的联网搜索和图片不算。opencode 会自己报价；回答中途断掉时，`box` 按字节数估算。
 - 价格在 `prices.json`，里面有来源和日期。改完运行 `./box up`，已经算好的金额不变。没有标价的模型按那一家最贵的算，`box` 会提醒你补上。
@@ -187,6 +189,6 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 | `BOX_URL` | 链接里不写上面的地址，改写这个：`https://box.example.com`，后面加每个项目的端口；或 `https://{name}.example.com`，换成项目的名字。马上生效 |
 | `BOX_MIRROR=cn` 或 `official` | 从中国的镜像站或官方源下载程序。不设的话，`box` 自己测一次哪边快，下载连着失败两次就换另一边。Docker Hub 和 GitHub 总是要能连上 |
 | `BOX_DRIVE=/mnt/d` | Ubuntu 所在的 Windows 盘 |
-| `BOX_MEMORY`, `BOX_CPUS`, `BOX_DISK`, `BOX_COST`, `BOX_TRAFFIC` | 新项目的上限，例如 `8g`, `2`, `30g`, `200`, `50g` |
+| `BOX_MEMORY`, `BOX_CPUS`, `BOX_SWAP`, `BOX_DISK`, `BOX_COST`, `BOX_TRAFFIC` | 新项目的上限，例如 `8g`, `2`, `8g`, `30g`, `200`, `50g` |
 
 `BOX_LISTEN` 的地址如果在 Docker 启动以后才有，比如 VPN 的，电脑重启后要运行一次 `./box up`。

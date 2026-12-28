@@ -499,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Meter(BaseHTTPRequestHandler):
-    """Port 8081, which the firewall of a project opens only for its root part: meter.py sends the network counters of the
+    """Port 8081, which the firewall of a project opens only for its root part: meter.py sends the traffic counters of the
     container and hears "open" or "blocked"."""
     timeout, log_message = 10, Handler.log_message
 

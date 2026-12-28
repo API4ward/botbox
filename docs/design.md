@@ -40,7 +40,7 @@ In the project, claude, codex and opencode are locked to the proxy with settings
 
 ## Network
 
-A firewall in every project allows the proxy and the public internet over TCP. Private addresses, other projects and the host are closed. UDP is closed because it would get around a Clash rule for Docker. A program that runs as root in the container reports the traffic to the proxy once a minute, which is how the traffic limit works.
+A firewall in every project allows the proxy and the public internet over TCP. Private addresses, other projects and the host are closed. UDP is closed because it would get around a Clash rule for Docker. A program that runs as root in the container reports the traffic to the proxy once a minute, which is how the traffic limit works. The firewall counts it in a table of its own, which is set only when the container starts: connections that the project opened to the internet, and those to the proxy. Answers to visitors and private addresses are left out. If the counting cannot be set up, the project does not start.
 
 Projects and opened ports listen on `127.0.0.1`, or where the owner says with `BOX_LISTEN`; `box` sets up nothing else in the network. The address is written in `projects/<name>/listen` when the container is made, so links and the firewall go by what is really there. On another address than `127.0.0.1`, Linux shows a container the visitor's own address and not that of the Docker network's gateway. The firewall then keeps out only the other containers of this network, and closes the way from projects to that address.
 

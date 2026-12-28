@@ -20,7 +20,7 @@ LISTEN=${BOX_LISTEN:-127.0.0.1}             # address of this computer where the
 URL=${BOX_URL:-}; URL=${URL%/}              # what links say instead, for a reverse proxy; see address()
 MIRROR=${BOX_MIRROR:-}                      # where the image downloads from: cn (servers in China), official, or empty for the faster one
 # For new projects. Later: edit <project>/limits, then ./box up; or ./box limit for the second line. The last two are for each month.
-MEMORY=${BOX_MEMORY:-8g} CPUS=${BOX_CPUS:-2}
+MEMORY=${BOX_MEMORY:-8g} CPUS=${BOX_CPUS:-2} SWAP=${BOX_SWAP:-8g}
 DISK=${BOX_DISK:-30g} COST=${BOX_COST:-200} TRAFFIC=${BOX_TRAFFIC:-50g}
 ZONE=$({ readlink /etc/localtime || cat /etc/timezone || echo UTC; } 2>/dev/null | sed 's|.*/zoneinfo/||')
 
@@ -153,10 +153,12 @@ image() {   # build the image of project $1: the Dockerfile that came with ./box
       ! grep -qE "failed to (calculate checksum|compute cache key)" <<< "$out" || echo "box: COPY and ADD in the Dockerfile cannot take files of the package, only from other images (COPY --from=...) and addresses. Code belongs into code/, see docs/format.md" >&2; fi
     return 1; }; }
 values() { jq -L "$D/rootfs/opt/box" -Rnc 'include "env"; env_values' < "$1" 2>&1 | sed -E 's/^jq: error [^:]*(:[^:)]*)?\): //'; }      # values <env.yaml>: as JSON, or what is wrong with it; no message shows a value
+megabytes() { local n=$((10#${1%?})); case $1 in *[gG]) n=$((n * 1024)) ;; esac; echo "$n"; }      # megabytes <8g or 512m>
 update() {   # bring the container of project $1 up to date; after an error the old one is still there
-  local d=$PROJECTS/$1 img=$P mem cpus size= limited= out; ! running "$1" || rm -f "$d/stopped"      # started again in Docker Desktop
-  read -r mem cpus < "$d/limits" || true
-  [[ "$mem $cpus" =~ ^[0-9]+[mMgG]\ [0-9.]+$ ]] || { warn "$d/limits must look like this: 8g 4"; return 1; }
+  local d=$PROJECTS/$1 img=$P mem cpus swap size= limited= out; ! running "$1" || rm -f "$d/stopped"      # started again in Docker Desktop
+  read -r mem cpus swap < "$d/limits" || true
+  [[ "$mem $cpus ${swap:-0}" =~ ^[0-9]+[mMgG]\ [0-9.]+\ ([0-9]+[mMgG]|0|off)$ ]] || { warn "$d/limits must look like this: 8g 4 8g, for memory, CPUs and swap; the last one can be off"; return 1; }
+  case "$swap" in ''|0|off) swap=$mem ;; *) swap=$(($(megabytes "$mem") + $(megabytes "$swap")))m ;; esac      # Docker wants both together. No third number: a project from before there was swap
   logins "$1"
   [ -s "$d/meter" ] || echo "$1.$(openssl rand -hex 24)" > "$d/meter"      # like key, but only for the traffic report, and hidden from dev
   # With a disk limit, dev can write only to the disk, and to /dev/shm, which counts as memory. /run is for root.
@@ -165,7 +167,7 @@ update() {   # bring the container of project $1 up to date; after an error the 
   [ ! -e "$d/env.yaml" ] || out=$(values "$d/env.yaml") || { warn "$d/env.yaml: $out"; return 1; }
   if [ -s "$d/apt" ] || [ -s "$d/Dockerfile" ]; then img=$P-$1; image "$1" "$d/apt" || return 1; fi
   ensure "$P-$1" "$img" --hostname "$1" --init --stop-timeout 10 --add-host "proxy:$NET.2" -p "$LISTEN:$(port "$1"):6768" \
-    -v "$P-$1:/home" -v "$d:/etc/box/project:ro" -e "ORCA_INSTANCE_ID=$1" -e "TZ=$ZONE" -e "METER=${BOX_METER:-60}" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" --pids-limit 4096 $limited \
+    -v "$P-$1:/home" -v "$d:/etc/box/project:ro" -e "ORCA_INSTANCE_ID=$1" -e "TZ=$ZONE" -e "METER=${BOX_METER:-60}" --memory "$mem" --memory-swap "$swap" --cpus "$cpus" --pids-limit 4096 $limited \
     $(printf -- '--cap-add %s ' NET_ADMIN LINUX_IMMUTABLE CHOWN SETUID SETGID SETPCAP DAC_OVERRIDE FOWNER KILL) || return 1
   [ "$(at "$1")" = "$LISTEN" ] || new="${new:-updated}, now listens on $LISTEN"
   echo "$LISTEN" > "$d/listen.new"; mv "$d/listen.new" "$d/listen"; rm -f "$d/url"      # url: from an older box
@@ -423,7 +425,7 @@ add|import)
   mkdir "$d"; trap 'r=$?; trap "" INT TERM HUP; [ -z "$tmp" ] || rm -rf "$tmp"; [ $r = 0 ] || { purge "$t"; echo "box: $t was not created" >&2; }' EXIT
   touch "$d/unfinished"                    # stays if the computer loses power before the copy is complete
   echo "$p" > "$d/port"; echo "$t.$(openssl rand -hex 24)" > "$d/key"
-  echo A > "$d/claude"; echo A > "$d/codex"; echo A > "$d/opencode"; echo "$MEMORY $CPUS" > "$d/limits"; : > "$d/allow"; : > "$d/apt"
+  echo A > "$d/claude"; echo A > "$d/codex"; echo A > "$d/opencode"; echo "$MEMORY $CPUS $SWAP" > "$d/limits"; : > "$d/allow"; : > "$d/apt"
   # A backup says in its first files how big the disk was, except one of an older box.
   size=$DISK; [ -n "${BOX_DISK:-}" ] || [ ! -f "$src" ] || [ "$(tar -tzf "$src" 2>/dev/null | head -1)" != project/ ] || size=$(size_in "$src" 2>/dev/null | grep -xE '[1-9][0-9]{0,3}g') || size=$DISK
   f=$(records "$t"); [ "$COST" = off ] || echo "$COST" > "$f.cost"; [ "$TRAFFIC" = off ] || bytes "$TRAFFIC" > "$f.traffic"

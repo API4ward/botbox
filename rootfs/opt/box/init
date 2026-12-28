@@ -3,7 +3,7 @@
 set -euo pipefail
 [ ! -e /home/.no-disk ] || { echo "box: the disk of this project is not mounted yet, trying again"; exit 1; }      # Docker starts us again, see disk
 [ -e /home/.blocked ] || : > /home/.blocked      # now, because dev could use up all files that fit on the disk
-/opt/box/firewall
+/opt/box/firewall first
 # The settings in /etc are links to these copies, because with a disk limit everything outside the disk is read-only.
 key=$(cat /etc/box/project/key); provider=opencode; ! grep -qx go /etc/box/project/logins || provider=opencode-go      # OpenCode Zen or Go: other models
 install -d /run/box; for f in managed-settings.json requirements.toml opencode.json; do sed "s|__KEY__|$key|; s|__PROVIDER__|$provider|" /opt/box/$f > /run/box/$f; done

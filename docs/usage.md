@@ -36,7 +36,8 @@ Run every command in the botbox folder. `./box` alone prints them all. On Window
 - When a folder is copied, logins in git settings and logs are removed, and so are rare git settings such as aliases. Files like `.env` and `.npmrc` are copied as they are; move them away first if you do not want that. If file names contain letters like é or ü, use the git address, or git may show those files as changed.
 - Copied `node_modules` and `.venv` belong to the old computer. Install them again in the project.
 - Ctrl-C cancels `add`, `backup` and `rm`, but `rm` no longer once it has printed "saved".
-- A new project may use up to 8 GB of memory, 2 CPUs and 30 GB of disk, and each month 200 dollars and 50 GB of traffic. These are limits, not reservations. For memory and CPUs, edit `projects/<name>/limits` and run `./box up`; for the rest use `./box limit`.
+- A new project may use up to 8 GB of memory, 8 GB of swap, 2 CPUs and 30 GB of disk, and each month 200 dollars and 50 GB of traffic. These are limits, not reservations. For memory, CPUs and swap, edit `projects/<name>/limits` and run `./box up`, which restarts the project; for the rest use `./box limit`.
+- `limits` holds memory, CPUs and swap, for example `8g 2 8g`. When the memory is full, the project moves on to swap on the disk and gets slower; only when that is full too are programs in it ended. `off` as the third value means no swap. An older project has two values and no swap; add the third to change that. All projects share the swap of the computer, and without any there the value does nothing.
 
 ## Inside a project
 
@@ -82,7 +83,8 @@ Run these commands in your own terminal. Do not send a token or key in a chat, a
 
 - All limits are for a calendar month. `cost` is in US dollars, for claude, codex and opencode together. `claude`, `codex` and `opencode` are in tokens, `traffic` in bytes. k, m and g mean thousand, million and billion. `off` removes a limit.
 - Tokens are input that did not come from the cache, plus cache writes and output. Cache reads are shown in brackets and do not count. `cut off` counts answers that ended early; they used more than is shown.
-- Traffic is everything the project sends and receives, including the AI conversations and the Orca page you open.
+- Traffic is what the project itself fetches from the internet and sends there, in both directions, and its conversations with the AI services. Not counted: the Orca page and ports of `./box port`, whoever opens them, private addresses opened with `./box allow`, and what stays inside the project.
+- Versions before 28 December 2026 counted everything on the project's network connection, also the Orca page. The new way begins with the next `./box up`. Older numbers stay as they are, so the first month can show too much; if a project reaches its limit because of that, raise the limit for that month.
 - Over a token or cost limit, the tool says so and the rest goes on. Limits are checked before each request, so the last one can go a little over. Over the traffic limit the project loses the internet and the addresses of `allow`, but Orca and the AI tools go on. A higher limit helps at once; a new month within a minute. Nothing restarts.
 - Cost is calculated from public API prices. With a subscription (claude, codex, OpenCode Go) it is an equivalent, not a bill. Web searches of claude count; web searches and images of codex do not. opencode reports its own price; if an answer is cut off, `box` estimates it from the bytes.
 - The prices are in `prices.json`, with source and date. Run `./box up` after a change; amounts already counted stay. A model without a price costs as much as the most expensive one of its provider, and `box` tells you to add it.
@@ -187,6 +189,6 @@ Write a setting before a command, as in `BOX_MIRROR=cn ./box up`, or put `export
 | `BOX_URL` | what links say instead of that address: `https://box.example.com`, and the port of each project is added, or `https://{name}.example.com` with the name of the project. It counts at once |
 | `BOX_MIRROR=cn` or `official` | download programs from servers in China or from the official ones. Otherwise `box` measures once which is faster, and changes over if a download fails twice. Docker Hub and GitHub must be reachable in any case |
 | `BOX_DRIVE=/mnt/d` | the Windows drive that Ubuntu is on |
-| `BOX_MEMORY`, `BOX_CPUS`, `BOX_DISK`, `BOX_COST`, `BOX_TRAFFIC` | limits of new projects, for example `8g`, `2`, `30g`, `200`, `50g` |
+| `BOX_MEMORY`, `BOX_CPUS`, `BOX_SWAP`, `BOX_DISK`, `BOX_COST`, `BOX_TRAFFIC` | limits of new projects, for example `8g`, `2`, `8g`, `30g`, `200`, `50g` |
 
 If the address of `BOX_LISTEN` is there only after Docker starts, like that of a VPN, run `./box up` after a restart of the computer.

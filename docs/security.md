@@ -9,7 +9,7 @@ Projects are isolated from each other and from your computer. Bots inside one pr
 - A project cannot reach other projects, this computer, your local network or your VPN. It can reach the public internet over TCP. You open single private addresses with `./box allow`.
 - Real tokens and API keys never enter a project. Programs in a project cannot change claude, codex, opencode, their locked settings or their login.
 - Existing conversation records of claude and codex can only grow. Nothing in the project can change, delete or move them.
-- A project cannot use more memory, CPU or disk than its limits. Limits on tokens, cost and traffic are kept outside the project.
+- A project cannot use more memory, swap, CPU or disk than its limits. Limits on tokens, cost and traffic are kept outside the project.
 
 ## Not protected
 

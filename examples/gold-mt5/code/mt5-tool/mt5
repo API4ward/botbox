@@ -1,0 +1,4 @@
+#!/bin/bash
+# mt5 <command>, see mt5 --help. tool.py runs with the Windows version of Python in Wine, because MetaQuotes has its package MetaTrader5 only for Windows.
+. "$(dirname "$(realpath "$0")")/env.sh"
+exec wine 'C:\python\python.exe' "$(winepath "$T/tool.py")" "$@"

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "gold-mt5-zh",
+  "description": "巴菲特分析黄金行情，交易员在 MetaTrader 5 的模拟账号上交易",
+  "bots": ["buffett", "trader"],
+  "code": ["mt5-tool", "gold-data"],
+  "needs": [
+    { "name": "MT5_LOGIN", "for": "已有的 MT5 模拟账号；不填，交易员会开一个新的", "default": "" },
+    { "name": "MT5_PASSWORD", "for": "这个账号的密码", "default": "" },
+    { "name": "MT5_SERVER", "for": "这个账号的服务器，例如 MetaQuotes-Demo", "default": "" }
+  ]
+}

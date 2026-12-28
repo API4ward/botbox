@@ -1,0 +1,6 @@
+{
+  "name": "交易员",
+  "for": "在 MetaTrader 5 的模拟账号上开户、查行情、下单和平仓",
+  "agent": "opencode",
+  "model": "deepseek-v4.1-flash"
+}

@@ -108,6 +108,8 @@ fruit-shop-zh is ready to use: everything was checked
 
 它是怎么做成、怎么运行的，见带动图的[示例讲解](examples/fruit-shop.zh-CN/README.md)。
 
+第二个示例是[黄金分析和 MT5 模拟交易](examples/gold-mt5.zh-CN/README.md)：一个 bot 分析黄金，另一个在 MetaTrader 5 的模拟账号上交易。它要 Intel 或 AMD 处理器。
+
 <details><summary>Mac（Apple 芯片）</summary>
 
 装 [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) 并打开。macOS 15 以前的还要运行 `brew install jq`。

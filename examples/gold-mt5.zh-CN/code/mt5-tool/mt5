@@ -1,0 +1,4 @@
+#!/bin/bash
+# mt5 <命令>：见 mt5 --help。tool.py 要在 Wine 里的 Windows 版 Python 中运行，因为 MetaQuotes 的 MetaTrader5 包只有 Windows 版。
+. "$(dirname "$(realpath "$0")")/env.sh"
+exec wine 'C:\python\python.exe' "$(winepath "$T/tool.py")" "$@"

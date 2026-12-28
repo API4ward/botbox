@@ -15,6 +15,7 @@ computer() {   # computer <name>
 #!/bin/bash
 H=$(dirname "$(dirname "$0")"); echo "$*" >> "$H/log"
 [ "$1" = buildx ] || [ ! -e "$H/error" ] || { cat "$H/error" >&2; exit 1; }
+case "$*" in "run "*"tar "*"-xf -"*|"build "*" -") cat > /dev/null ;; esac      # like the real one it reads what comes in, or tar can end with "Write error"
 case "$*" in
 "version "*) cat "$H/version" 2>/dev/null || echo 29.1.3 ;;
 "image inspect -f {{with"*) cat "$H/image" 2>/dev/null ;;

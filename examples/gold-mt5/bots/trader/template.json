@@ -1,0 +1,6 @@
+{
+  "name": "Trader",
+  "for": "opens a demo account in MetaTrader 5, looks up prices, opens and closes positions",
+  "agent": "opencode",
+  "model": "deepseek-v4.1-flash"
+}

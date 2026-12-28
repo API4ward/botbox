@@ -9,7 +9,7 @@ botbox runs a team of bots in an isolated Docker project. Run every command in t
 - **Deleting**: `./box rm`.
 - **Stopping or restarting**: `./box stop`, `up`, `apt`, `backup`, and `limit <name> disk` with a smaller size or `off`.
 - **Opening something**: `./box allow`, `./box port`.
-- **Importing** any package other than the two examples here. Its Dockerfile and scripts run on this computer.
+- **Importing** any package other than the examples here. Its Dockerfile and scripts run on this computer.
 
 Never read or print `accounts/`, `env.yaml`, `projects/*/env.yaml` or `projects/*/key`. Do not use `docker` commands to repair or remove `botbox-*` (in an older installation `projectbox-*`) containers and volumes; they hold the projects' files.
 

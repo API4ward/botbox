@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "gold-mt5",
+  "description": "Buffett analyses the gold price, Trader trades on a demo account of MetaTrader 5",
+  "bots": ["buffett", "trader"],
+  "code": ["mt5-tool", "gold-data"],
+  "needs": [
+    { "name": "MT5_LOGIN", "for": "an MT5 demo account that you have; without it, the trader opens a new one", "default": "" },
+    { "name": "MT5_PASSWORD", "for": "the password of this account", "default": "" },
+    { "name": "MT5_SERVER", "for": "the server of this account, for example MetaQuotes-Demo", "default": "" }
+  ]
+}

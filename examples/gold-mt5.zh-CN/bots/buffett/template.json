@@ -1,0 +1,6 @@
+{
+  "name": "巴菲特",
+  "for": "分析黄金行情；也能用 UZI-Skill 分析个股",
+  "agent": "opencode",
+  "model": "deepseek-v4.1-flash"
+}

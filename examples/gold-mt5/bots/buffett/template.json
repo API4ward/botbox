@@ -1,0 +1,6 @@
+{
+  "name": "Buffett",
+  "for": "analyses the gold price; can also analyse a stock with UZI-Skill",
+  "agent": "opencode",
+  "model": "deepseek-v4.1-flash"
+}

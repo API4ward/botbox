@@ -1,0 +1,3 @@
+#!/bin/bash
+# gold：黄金最近两个月的真实行情和指标，见 gold.py。
+exec ~/project/uzi-venv/bin/python "$(dirname "$(realpath "$0")")/gold.py" "$@"

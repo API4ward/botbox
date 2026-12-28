@@ -108,6 +108,8 @@ fruit-shop is ready to use: everything was checked
 
 How it is made and how it works, with an animation: [fruit-shop, explained](examples/fruit-shop/README.md).
 
+A second example is [gold analysis and demo trading with MT5](examples/gold-mt5/README.md): one bot analyses the gold price, the other trades on a demo account of MetaTrader 5. It needs an Intel or AMD processor.
+
 <details><summary>Mac (Apple silicon)</summary>
 
 Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) and open it. Before macOS 15, also run `brew install jq`.

@@ -380,7 +380,7 @@ docker buildx version >/dev/null 2>&1 || lack+=(buildx)
 [ ${#lack[@]} = 0 ] || die "these programs are missing: ${lack[*]}. Install them:"$'\n'"$(install_help "${lack[@]}")"
 case "$cmd $t ${3:-}" in "limit $t disk") docker_ready ;; use*|accounts*|usage*|allow*|limit*|"login opencode "*) ;; *) docker_ready ;; esac      # some work without Docker
 case "$cmd ${3:-}" in add*|import*|up*|start*|apt*|"limit disk")      # those that can make a container
-  [ "$LISTEN" = 0.0.0.0 ] || addresses | grep -xF -- "$LISTEN" >/dev/null || die "BOX_LISTEN=$LISTEN: this computer has no such address now, so nothing was changed. It has: $(addresses | sort -u | xargs)" ;; esac
+  [ "$LISTEN" = 0.0.0.0 ] || addresses | grep -xF -- "$LISTEN" >/dev/null || die "BOX_LISTEN=$LISTEN: this computer has no such address now, so nothing was changed. It has: $(echo $(addresses | sort -u))" ;; esac
 case "$cmd" in add|import) [[ "$LISTEN" != 127.* || -n "$URL" ]] || echo "projects open on this computer; for other devices see Links in docs/usage.md" >&2 ;; esac
 mkdir -p "$PROJECTS" "$USAGE"; [ -n "$(ls -A "$PROJECTS")" ] || echo "$P" > "$PROJECTS/.prefix"      # one command at a time, except those that change nothing or only one word
 case "$cmd ${3:-}" in "limit disk") lock=yes ;; ls*|link*|use*|accounts*|usage*|login*|limit*|bot*) lock= ;; *) lock=yes ;; esac

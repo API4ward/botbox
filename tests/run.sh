@@ -245,7 +245,7 @@ if group projects; then newer; upgrade; elif group import; then newer; ./box up 
 priced() { [ "$(docker logs "$P-mock" 2>/dev/null | awk '$1 == "tokens" { m = $6; for (i = 7; i <= 10; i++) n[m, i] += $i; n[m, 11] += $5; all[m] } END { for (m in all) print m, n[m, 7], n[m, 8], n[m, 9], n[m, 10], n[m, 11] }' | sort)" = \
   "$(cat "$W"/usage/*.*.json | jq -rs '[.[].days[] | to_entries[] | select(.key | startswith("cost ") and . != "cost guess-1")] | group_by(.key)[] | (.[0].key[5:]) + " " + (map(.value[1:6]) | transpose | map(add) | join(" "))' | sort)" ]; }
 ok "every model has the tokens that the services reported, writes split by lifetime" soon priced
-agree() { [ "$(docker logs "$P-mock" 2>/dev/null | awk '$1 == "tokens" { n[$2] += $4; c[$2] += $5 } END { print n["claude"], c["claude"]; print n["codex"], c["codex"]; print n["opencode"], c["opencode"] }')" = "$(recorded '*' claude; recorded '*' codex; recorded '*' opencode)" ]; }
+agree() { [ "$(docker logs "$P-mock" 2>/dev/null | awk '$1 == "tokens" { n[$2] += $4; c[$2] += $5 } END { print n["claude"] + 0, c["claude"] + 0; print n["codex"] + 0, c["codex"] + 0; print n["opencode"] + 0, c["opencode"] + 0 }')" = "$(recorded '*' claude; recorded '*' codex; recorded '*' opencode)" ]; }
 ok "all counted tokens are those the services reported" soon agree
 if group projects; then docker kill "$P-proxy" >/dev/null; docker start "$P-proxy" >/dev/null; ok "and still after the proxy was killed" eval 'soon has "mock: claudeA" claude a hi && soon agree'; fi
 ok "the project keys never reach the upstream" eval 'docker logs "$P-mock" > "$W/mock.log" 2>&1; ! grep key-leaked "$W/mock.log"'

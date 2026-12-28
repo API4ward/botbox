@@ -16,7 +16,8 @@ BACKUPS=${BOX_BACKUPS:-$D/backups}
 P=${BOX_PREFIX:-}
 if [ -z "$P" ]; then P=botbox; if [ -s "$PROJECTS/.prefix" ]; then P=$(cat "$PROJECTS/.prefix"); elif [ -n "$(ls -A "$PROJECTS" 2>/dev/null)" ]; then P=projectbox; fi; fi
 USAGE=${BOX_USAGE:-$D/usage}                # what each project used, and its limits; only the proxy gets to see this folder
-SERVE=${BOX_SERVE:-yes}                     # no: do not use Tailscale, also if this computer has it
+LISTEN=${BOX_LISTEN:-127.0.0.1}             # address of this computer where the projects' Orca and the ports of ./box port listen; see at()
+URL=${BOX_URL:-}; URL=${URL%/}              # what links say instead, for a reverse proxy; see address()
 MIRROR=${BOX_MIRROR:-}                      # where the image downloads from: cn (servers in China), official, or empty for the faster one
 # For new projects. Later: edit <project>/limits, then ./box up; or ./box limit for the second line. The last two are for each month.
 MEMORY=${BOX_MEMORY:-8g} CPUS=${BOX_CPUS:-2}
@@ -40,7 +41,7 @@ usage() { cat <<'U'
 ./box limit <name> cost <200|off>    the same in US dollars, for claude, codex and opencode together
 ./box limit <name> disk <50g|off>    more takes effect at once; less or off copies all files and restarts the project
 ./box allow <name> [ip:port [off]]   list, open or close one private address
-./box port <name> [port [off]]       list, open or close a port of the project on this computer
+./box port <name> [port [off]]       list, open or close a port of the project where its Orca listens, see BOX_LISTEN in docs/usage.md
 ./box apt <name> [package...]        list or install Ubuntu packages (restarts the project)
 ./box bot <name>                     list the bot templates, and which of them the project has
 ./box bot <name> <template>          make the bot of a template in a running project; a bot with that name stays as it is
@@ -75,9 +76,9 @@ ls_json() {   # asks Docker once for all projects, and all Orcas at the same mom
   for n in $(names); do (
     p=$(cat "$PROJECTS/$n/port" 2>/dev/null) || p=; s=$(awk -v c="$P-$n" '$1 == c { print $2 }' <<< "$all")
     if [ -e "$PROJECTS/$n/unfinished" ]; then s=unfinished
-    elif [[ "$s" =~ ^(running|restarting|paused)$ ]]; then s=starting; ! curl -fsm1 -o /dev/null "http://127.0.0.1:$p/web-index.html" 2>/dev/null || s=running
+    elif [[ "$s" =~ ^(running|restarting|paused)$ ]]; then s=starting; ! curl -fsm1 -o /dev/null "http://$(here "$n"):$p/web-index.html" 2>/dev/null || s=running
     elif [ -e "$PROJECTS/$n/stopped" ]; then s=stopped; else s=exited; fi
-    u=${used#*$'\n'"$n "}; printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$s" "$p" "$(cat "$PROJECTS/$n/url" 2>/dev/null)" "${u%%$'\n'*}") & done | jq -Rnc '{projects: ([inputs | split("\t") | {name: .[0], state: .[1], address: "127.0.0.1", port: (.[2] | tonumber? // null), url: (.[3] | select(length > 0) // null), blocked: (.[4] | split(" "))}] | sort_by(.name))}'
+    u=${used#*$'\n'"$n "}; printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$s" "$(here "$n")" "$p" "${p:+$(address "$n")}" "${u%%$'\n'*}") & done | jq -Rnc '{projects: ([inputs | split("\t") | {name: .[0], state: .[1], address: .[2], port: (.[3] | tonumber? // null), url: (.[4] | select(length > 0) // null), blocked: (.[5] | split(" "))}] | sort_by(.name))}'
 }
 used_up() {   # the limits that project $1 has used up in month $2, as "over" in proxy.py decides it; nothing if there are no numbers
   local r w v l=; r=$(records "$1" 2>/dev/null) && [ -s "$r.json" ] || return 0
@@ -163,53 +164,41 @@ update() {   # bring the container of project $1 up to date; after an error the 
   [ -z "$size" ] || limited="--read-only --tmpfs /run:mode=755,size=16m --mount type=volume,src=$P-$1,dst=/tmp,volume-subpath=.tmp --mount type=volume,src=$P-$1,dst=/var/tmp,volume-subpath=.var-tmp"
   [ ! -e "$d/env.yaml" ] || out=$(values "$d/env.yaml") || { warn "$d/env.yaml: $out"; return 1; }
   if [ -s "$d/apt" ] || [ -s "$d/Dockerfile" ]; then img=$P-$1; image "$1" "$d/apt" || return 1; fi
-  ensure "$P-$1" "$img" --hostname "$1" --init --stop-timeout 10 --add-host "proxy:$NET.2" -p "127.0.0.1:$(port "$1"):6768" \
+  ensure "$P-$1" "$img" --hostname "$1" --init --stop-timeout 10 --add-host "proxy:$NET.2" -p "$LISTEN:$(port "$1"):6768" \
     -v "$P-$1:/home" -v "$d:/etc/box/project:ro" -e "ORCA_INSTANCE_ID=$1" -e "TZ=$ZONE" -e "METER=${BOX_METER:-60}" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" --pids-limit 4096 $limited \
     $(printf -- '--cap-add %s ' NET_ADMIN LINUX_IMMUTABLE CHOWN SETUID SETGID SETPCAP DAC_OVERRIDE FOWNER KILL) || return 1
+  [ "$(at "$1")" = "$LISTEN" ] || new="${new:-updated}, now listens on $LISTEN"
+  echo "$LISTEN" > "$d/listen.new"; mv "$d/listen.new" "$d/listen"; rm -f "$d/url"      # url: from an older box
   docker image prune -f --filter "label=box=$P" >/dev/null || true      # our own images that no container uses any more
 }
 busy() { listening | grep -x "$1" >/dev/null; }      # Windows still shows a port of WSL for a second after it was closed, so ask twice
-serve_entry() {   # who uses port $1 in "tailscale serve": free, ours (Orca), forward (a port of a project) or other
-  tailscale serve status --json | jq -r --arg p "$1" 'if .TCP[$p] == null then "free"
-    elif [.Web // {} | to_entries[] | select(.key | endswith(":" + $p)) | .value.Handlers] == [{"/": {Proxy: ("http://127.0.0.1:" + $p)}}] then "ours"
-    elif .TCP[$p] == {TCPForward: ("127.0.0.1:" + $p)} then "forward" else "other" end'; }
-serve() {   # serve <what> <https|tcp> <port>: make it reachable for the owner's own devices
-  local want=ours to=http; [ "$SERVE" = yes ] || return 0; [ "$2" = https ] || { want=forward to=tcp; }      # plain TCP, so that a service sees the name in the address
-  case $(serve_entry "$3") in "$want") return ;;
-    free) tailscale serve --bg "--$2=$3" "$to://127.0.0.1:$3" | { grep login.tailscale.com || true; } >&2 || true      # the link if Tailscale wants a permission first
-      [ "$(serve_entry "$3")" = "$want" ] || warn "tailscale serve failed; $1 is reachable only from this computer. $SERVE_HELP" ;;
-    *) warn "port $3 of tailscale serve belongs to something else and was left alone; $1 is reachable only from this computer" ;; esac
-}
 forward() {   # forward port $2 of project $1, see relay.py; not through the project's own container, which would have to restart for it
-  ensure "$P-$1.$2" "$P" --init -p "127.0.0.1:$2:8080" --user 65534:65534 --read-only --memory 64m -e "RELAY_PORT=$2" -e "GATEWAY=$NET.1" \
-    --mount "type=volume,src=$P-$1,dst=/relay,volume-subpath=.relay" --entrypoint /opt/box/relay.py && docker start "$P-$1.$2" >/dev/null || return 1
-  serve "port $2 of $1" tcp "$2"
+  ensure "$P-$1.$2" "$P" --init -p "$(at "$1"):$2:8080" --user 65534:65534 --read-only --memory 64m -e "RELAY_PORT=$2" -e "GATEWAY=$NET.1" -e "LISTEN=$(at "$1")" \
+    --mount "type=volume,src=$P-$1,dst=/relay,volume-subpath=.relay" --entrypoint /opt/box/relay.py && docker start "$P-$1.$2" >/dev/null
 }
 taken() {   # says why port $1 cannot be opened for a project; fails if it can
   if grep -qsx "$1" "$PROJECTS"/*/port || [[ "$1" -ge "$PORT" && "$1" -lt $((PORT + 100)) ]]; then echo "the ports from $PORT to $((PORT + 99)) are for the projects' Orca"
   elif grep -qsx "$1" "$PROJECTS"/*/forward; then echo "port $1 is already forwarded for another project"
   elif busy "$1" && { sleep 2; busy "$1"; }; then echo "port $1 is already used on this computer"
-  elif [ "$SERVE" = yes ] && [ "$(serve_entry "$1")" != free ]; then echo "port $1 is already used in tailscale serve"
   else return 1; fi; }
-unforward() {
-  docker rm -f "$P-$1.$2" >/dev/null 2>&1 || true
-  [ "$SERVE" != yes ] || [ "$(serve_entry "$2")" != forward ] || tailscale serve "--tcp=$2" off >/dev/null
-}
-expose() {   # wait until Orca answers, and make it reachable for the owner's own devices
-  local p i; p=$(port "$1")
-  for i in $(seq 60); do curl -fsm2 -o /dev/null "http://127.0.0.1:$p/web-index.html" && break; [ "$i" != 60 ] || die "$1 did not start; see: docker logs $P-$1"; sleep 1; done
+unforward() { docker rm -f "$P-$1.$2" >/dev/null 2>&1 || true; }
+expose() {   # wait until Orca answers, and open the forwarded ports
+  local p i a; p=$(port "$1"); a=$(here "$1")
+  for i in $(seq 60); do curl -fsm2 -o /dev/null "http://$a:$p/web-index.html" && break; [ "$i" != 60 ] || die "$1 did not start; see: docker logs $P-$1"; sleep 1; done
   for i in $(cat "$PROJECTS/$1/forward" 2>/dev/null); do forward "$1" "$i" || warn "port $i of $1 is not forwarded, see above"; done
-  serve "$1" https "$p"; save_url "$1"
 }
-address() { [ "$SERVE" = yes ] && [ "$(serve_entry "$(port "$1")")" = ours ] && echo "https://$ts_name:$(port "$1")" || echo "http://127.0.0.1:$(port "$1")"; }
-save_url() {   # keep for ls --json where project $1 opens on the owner's other devices. Forget it only if Tailscale says that the port is not ours
-  local f=$PROJECTS/$1/url new; [ "$SERVE" = yes ] || return 0; new=https://$ts_name:$(port "$1")
-  case $(serve_entry "$(port "$1")") in "") ;; ours) [ "$new" = "$(cat "$f" 2>/dev/null)" ] || { echo "$new" > "$f.new" && mv "$f.new" "$f"; } ;; *) rm -f "$f" ;; esac
-}
-link() { docker exec -u dev "$P-$1" orca-ide pair --address "$(address "$1")"; }
+at() { cat "$PROJECTS/$1/listen" 2>/dev/null || echo 127.0.0.1; }      # where project $1 listens: BOX_LISTEN when its container was made. The firewall reads this file too
+here() { local a; a=$(at "$1"); [ "$a" != 0.0.0.0 ] || a=127.0.0.1; echo "$a"; }      # how this computer reaches it
+address() {   # where a browser opens project $1
+  case "$URL" in "") echo "http://$(here "$1"):$(port "$1")" ;; *'{name}'*) echo "${URL//\{name\}/$1}" ;; *) echo "$URL:$(port "$1")" ;; esac; }
+link() {
+  [ "$(at "$1")" != 0.0.0.0 ] || [ -n "$URL" ] || echo "box: this link is for this computer. For other devices, say how they reach it: BOX_URL=http://<address or name of this computer> ./box link $1" >&2
+  docker exec -u dev "$P-$1" orca-ide pair --address "$(address "$1")"; }
 clash_check() {   # through Clash's fake-IP DNS a public name can lead a project back to this computer's own services, for example to project $1
-  # tried from the proxy's container, which has the same way out, because a project over its traffic limit has none
-  local r=0; docker exec "$P-proxy" curl -fsm5 --retry 2 -o /dev/null "http://127-0-0-1.sslip.io:$(port "$1")/web-index.html" || r=$?
+  # tried from the proxy's container, which has the same way out, because a project over its traffic limit has none. But that one has
+  # no firewall, so an address other than 127.0.0.1 it could reach without Clash too
+  local r=0 a from=proxy; a=$(here "$1"); [[ "$a" == 127.* ]] || from=$1
+  docker exec "$P-$from" curl -fsm5 --retry 2 -o /dev/null "http://${a//./-}.sslip.io:$(port "$1")/web-index.html" || r=$?
   case $r in 0) warn "through Clash, projects can reach private services of this computer and the LAN. docs/security.md has the Clash rule that closes this." ;;
     6|28) warn "no answer, so it is unknown whether projects can reach this computer through Clash; ./box up checks again" ;; esac; }
 records() { echo "$USAGE/$1.$(tr -d '\n' < "$PROJECTS/$1/key" | hash sha256 8)"; }      # how the files of project $1 begin, see proxy.py
@@ -254,7 +243,6 @@ purge() {   # delete project $1; once begun, this runs to the end
     [ $i != 5 ] || die "the files of $1 could not be deleted; ./box rm $1 tries again"; sleep 1
   done
   docker rmi "$P-$1" >/dev/null 2>&1 || true
-  [ "$SERVE" != yes ] || [ "$(serve_entry "$(port "$1")")" != ours ] || tailscale serve "--https=$(port "$1")" off >/dev/null || true
   [ ! -e "$PROJECTS/$1/key" ] || rm -f "$(records "$1")".{claude,codex,opencode,traffic,cost}      # what it used stays, for the sums of the accounts
   rm -r "${PROJECTS:?}/$1"
 }
@@ -380,6 +368,8 @@ if [ "$cmd" = import ]; then      # its name can also come from box.json, and --
   [ -n "$file" ] || usage; set -- import
 fi
 case "$cmd" in up|ls|accounts|usage) ;; login) [[ "$t" =~ ^(claude|codex|opencode)$ && "${3:-}" =~ ^[A-Za-z0-9_-]+$ ]] || usage ;; import) ;; add|check|link|stop|start|use|limit|allow|port|apt|bot|backup|rm) [ -n "$t" ] || usage ;; *) usage ;; esac
+n='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'; [[ "$LISTEN" =~ ^$n\.$n\.$n\.$n$ ]] || die "BOX_LISTEN=$LISTEN is not an IPv4 address; it looks like 127.0.0.1, or 0.0.0.0 for all addresses of this computer"
+[[ -z "$URL" || "$URL" =~ ^https?://[A-Za-z0-9.-]+$ || ( "$URL" == *'{name}'* && "$URL" =~ ^https?://[][A-Za-z0-9.:/_{}-]+$ ) ]] || die "BOX_URL=$URL must look like https://box.example.com, and each project's port is added, or like https://{name}.example.com, with the project's name"
 [ "$cmd $t" != "ls --json" ] || { ls_json; exit; }
 [[ -z "$t" || ( "$t" =~ ^[a-z][a-z0-9-]{0,30}$ && "$t" != proxy && "$t" != disk ) ]] || die "a name is made of a-z, 0-9 and -, and starts with a letter (not: proxy, disk)"
 
@@ -389,15 +379,14 @@ lack=(); for i in docker jq curl openssl git column "${TOOLS[@]}"; do command -v
 docker buildx version >/dev/null 2>&1 || lack+=(buildx)
 [ ${#lack[@]} = 0 ] || die "these programs are missing: ${lack[*]}. Install them:"$'\n'"$(install_help "${lack[@]}")"
 case "$cmd $t ${3:-}" in "limit $t disk") docker_ready ;; use*|accounts*|usage*|allow*|limit*|"login opencode "*) ;; *) docker_ready ;; esac      # some work without Docker
-if [ "$SERVE" = yes ] && ! command -v tailscale >/dev/null; then
-  case "$cmd" in add|import|up) echo "projects open on this computer; for other devices see Links in docs/usage.md" >&2 ;; esac; SERVE=no; fi
-[ "$SERVE" != yes ] || read -r ts_name ts_ip <<< "$(tailscale status --json 2>/dev/null | jq -r 'select(.BackendState == "Running").Self | "\(.DNSName | rtrimstr(".")) \(.TailscaleIPs[0])"' 2>/dev/null)" || true
-if [ "$SERVE" = yes ] && [ -z "$ts_name" ]; then
-  case "$cmd" in add|import|link|port|rm) die "this computer has Tailscale, but it is not running. Go on without it: BOX_SERVE=no ./box $cmd ...; or start it and try again" ;; up|start|ls) warn "Tailscale is not running; projects open only on this computer" ;; esac; SERVE=no; fi
+case "$cmd ${3:-}" in add*|import*|up*|start*|apt*|"limit disk")      # those that can make a container
+  [ "$LISTEN" = 0.0.0.0 ] || addresses | grep -xF -- "$LISTEN" >/dev/null || die "BOX_LISTEN=$LISTEN: this computer has no such address now, so nothing was changed. It has: $(addresses | sort -u | xargs)" ;; esac
+case "$cmd" in add|import) [[ "$LISTEN" != 127.* || -n "$URL" ]] || echo "projects open on this computer; for other devices see Links in docs/usage.md" >&2 ;; esac
 mkdir -p "$PROJECTS" "$USAGE"; [ -n "$(ls -A "$PROJECTS")" ] || echo "$P" > "$PROJECTS/.prefix"      # one command at a time, except those that change nothing or only one word
 case "$cmd ${3:-}" in "limit disk") lock=yes ;; ls*|link*|use*|accounts*|usage*|login*|limit*|bot*) lock= ;; *) lock=yes ;; esac
 case "$lock" in "") ;; *) exec 9> "$PROJECTS/.lock"; lock 9 ;; esac
 [ "$cmd" = add ] || [ "$cmd" = import ] || [ "$cmd" = login ] || [ -d "$d" ] || { [ "$cmd" = usage ] && ls "$USAGE/$t".*.json >/dev/null 2>&1; } || die "no project $t"
+case "$cmd" in link|start|port) [ -z "${BOX_LISTEN:-}" ] || [ "$LISTEN" = "$(at "$t")" ] || warn "$t listens on $(at "$t"), not on $LISTEN; ./box up changes that" ;; esac
 [ "$cmd" = rm ] || [ "$cmd" = import ] || [ ! -e "$d/unfinished" ] || die "$t is not completely created; if no ./box add is running, delete it with ./box rm $t"
 
 case "$cmd" in
@@ -430,7 +419,7 @@ add|import)
     *) [ -d "$src" ] || die "no folder $src"; [ ! -f "$src/.git" ] || die "$src is a git worktree; give its main folder or a git URL" ;; esac
   low; base
   [ -z "$(disk size "$t")" ] || die "$P-disk still holds files of an older project $t; choose another name"
-  used=$(listening); p=$PORT; while grep -qsx "$p" "$PROJECTS"/*/{port,forward} || grep -qx "$p" <<< "$used" || { [ "$SERVE" = yes ] && [ "$(serve_entry "$p")" != free ]; }; do p=$((p + 1)); done
+  used=$(listening); p=$PORT; while grep -qsx "$p" "$PROJECTS"/*/{port,forward} || grep -qx "$p" <<< "$used"; do p=$((p + 1)); done
   mkdir "$d"; trap 'r=$?; trap "" INT TERM HUP; [ -z "$tmp" ] || rm -rf "$tmp"; [ $r = 0 ] || { purge "$t"; echo "box: $t was not created" >&2; }' EXIT
   touch "$d/unfinished"                    # stays if the computer loses power before the copy is complete
   echo "$p" > "$d/port"; echo "$t.$(openssl rand -hex 24)" > "$d/key"
@@ -443,7 +432,7 @@ add|import)
   [ -n "$src" ] && [ -f "$src" ] || tool "$t" "${dev[@]}" 'git config --file /home/dev/.gitconfig user.name "$1"; git config --file /home/dev/.gitconfig user.email "$2"' _ \
     "$(git config --global user.name || true)" "$(git config --global user.email || true)"
   [ -z "$src" ] || echo "copying the files, Ctrl-C cancels"
-  if [ -f "$src" ]; then fill tool "$t" tar -C / --numeric-owner --anchored --exclude project/disk --exclude project/port --exclude project/key --exclude project/meter --exclude project/forward --exclude project/url --exclude project/stopped -xzpf - home project < "$src" || die "$src is not a backup made by ./box"
+  if [ -f "$src" ]; then fill tool "$t" tar -C / --numeric-owner --anchored --exclude project/disk --exclude project/port --exclude project/key --exclude project/meter --exclude project/forward --exclude project/url --exclude project/listen --exclude project/stopped -xzpf - home project < "$src" || die "$src is not a backup made by ./box"
     adopt "$d"      # they still have the owner of the old computer
   elif [ "$cmd" = import ]; then
     import=(COPYFILE_DISABLE=1 tar --no-xattrs --exclude '._*' --exclude .DS_Store -cf - -C "$src")
@@ -470,7 +459,7 @@ link) running "$t" || die "$t is not running; ./box start $t"
   expose "$t"; link "$t" ;;
 stop) touch "$d/stopped"; docker stop "$P-$t" >/dev/null ;;
 start) [ ! -e "$d/env.yaml" ] || e=$(values "$d/env.yaml") || die "$d/env.yaml: $e"
-  rm -f "$d/stopped"; base; logins "$t"; docker start "$P-$t" >/dev/null 2>&1 || { update "$t"; begin "$t"; }; expose "$t" ;;
+  rm -f "$d/stopped"; base; logins "$t"; docker start "$P-$t" >/dev/null 2>&1 || { update "$t"; begin "$t"; echo "$t: ${new:-started}"; }; expose "$t" ;;
 use)
   [[ "${3:-}" =~ ^(claude|codex|opencode)$ && "${4:-}" =~ ^[A-Za-z0-9_-]+$ ]] || usage
   pool "$3" | grep -qxF -- "$4" && has_login "$3" "$4" || die "$3 $4 has no login, so nothing was changed. ./box accounts lists the logins, and ./box login $3 $4 makes this one"      # pool: a Mac would take a for A
@@ -593,7 +582,7 @@ allow)
   if [ -n "$a" ]; then
     n='(0|[1-9][0-9]{0,2})'; ok=no; if [[ "$a" =~ ^$n\.$n\.$n\.$n:([1-9][0-9]{0,4})$ && "$a" != 0.* && "$a" != 127.* ]]; then ok=yes
       for i in 1 2 3 4; do [ "${BASH_REMATCH[i]}" -le 255 ] || ok=no; done; [ "${BASH_REMATCH[5]}" -le 65535 ] || ok=no; fi
-    [ $ok = yes ] || die "give an address like 100.64.0.10:3306"
+    [ $ok = yes ] || die "give an address like 192.168.1.20:3306"
     old=$(grep -vxF "$a" "$d/allow" || true); { [ -z "$old" ] || echo "$old"; [ "${4:-}" = off ] || echo "$a"; } > "$d/allow"
     ! running "$t" || docker exec "$P-$t" /opt/box/firewall
   fi
@@ -603,7 +592,7 @@ port)
   if [ -n "$p" ]; then
     [[ "$p" =~ ^[1-9][0-9]{3,4}$ && "$p" -ge 1024 && "$p" -le 65535 ]] || die "give a port from 1024 to 65535, for example 8900"
     if [ "${4:-}" = off ]; then
-      ! grep -qx "$p" "$f" || unforward "$t" "$p" || die "tailscale serve failed; try again"
+      ! grep -qx "$p" "$f" || unforward "$t" "$p"
       drop "$p" "$f"
     else
       if ! grep -qx "$p" "$f"; then
@@ -615,7 +604,7 @@ port)
   fi
   [ -s "$f" ] || echo "no port of $t is forwarded"
   for p in $(cat "$f"); do
-    a="127.0.0.1:$p"; [ "$SERVE" != yes ] || [ "$(serve_entry "$p")" != forward ] || a="$a and $ts_name:$p ($ts_ip)"
+    a="$(at "$t"):$p"
     running "$t.$p" || a="NOT WORKING, ./box port $t $p tries again"
     echo "$t $p: $a"
   done ;;
@@ -655,7 +644,6 @@ ls)
   for n in $(names); do
     who=; for w in claude codex opencode; do a=$(cat "$PROJECTS/$n/$w" 2>/dev/null) || a=A; [[ $'\n'$in$'\n' = *$'\n'"$w $a"$'\n'* ]] || a=-; who="$who$w $a  "; done
     [ "$who" != "claude -  codex -  opencode -  " ] || none="$none $n"
-    [ -e "$PROJECTS/$n/unfinished" ] || save_url "$n" || true
     state=$(docker inspect -f '{{.State.Status}}' "$P-$n" 2>/dev/null || true)
     [ ! -e "$PROJECTS/$n/stopped" ] || [ "$state" = running ] || state=stopped; [ ! -e "$PROJECTS/$n/unfinished" ] || state=unfinished
     printf '%-16s %-10s %-44s %smemory %-16s disk %s\n' "$n" "${state:-missing}" "$(address "$n")" "$who" \

@@ -1,8 +1,8 @@
 #!/bin/bash
-# What box itself does on this computer, with stand-ins for docker, tailscale and curl: needs no Docker, creates nothing outside its folder, and takes seconds.
+# What box itself does on this computer, with stand-ins for docker, curl and the list of addresses: needs no Docker, creates nothing outside its folder, and takes seconds.
 set -uo pipefail; cd "$(dirname "$0")/.."; W=$(mktemp -d /tmp/pbx-host.XXXXXX); trap 'rm -rf "$W"' EXIT; . tests/common.sh
 for i in jq git openssl column perl script; do command -v $i >/dev/null || { echo "tests: $i is missing"; exit 1; }; done
-unset ${!BOX_*}; export BOX_TAILSCALE=$W/none; D=$PWD; . ./platform.sh      # nothing from the shell that starts it, and never the real Tailscale, which box also finds outside PATH
+unset ${!BOX_*}; D=$PWD; . ./platform.sh      # nothing from the shell that starts it
 
 # Every part has a computer of its own: a folder with the only programs that box finds, and settings.
 computer() {   # computer <name>
@@ -10,7 +10,7 @@ computer() {   # computer <name>
   for i in bash sh env uname dirname realpath id readlink cat sed cut tr grep awk ls ps basename seq sleep mkdir mv cp rm rmdir touch chmod find sort xargs head tail mktemp date wc tee stty cmp script perl \
       jq openssl git column lockf netstat flock ss tar gzip df dpkg apt-get brew; do [ ! -e "$(command -v $i)" ] || ln -s "$(command -v $i)" "$B/$i"; done
   echo 18101 > "$H/projects/shop/port"; echo shop.x > "$H/projects/shop/key"; echo 1g 1 > "$H/projects/shop/limits"; for i in claude codex opencode; do echo A > "$H/projects/shop/$i"; done
-  printf '#!/bin/bash\nexit 0\n' > "$B/curl"
+  printf '#!/bin/bash\nexit 0\n' > "$B/curl"; printf '#!/bin/bash\nprintf "\\tinet %%s netmask 0xff\\n" 127.0.0.1 192.0.2.10\n' > "$B/ifconfig"; printf '#!/bin/bash\nprintf "1: x    inet %%s/24 scope global\\n" 127.0.0.1 192.0.2.10\n' > "$B/ip"
   cat > "$B/docker" <<'D'
 #!/bin/bash
 H=$(dirname "$(dirname "$0")"); echo "$*" >> "$H/log"
@@ -27,7 +27,7 @@ case "$*" in
 *"login --device-auth"*) a="$*"; a=${a#*-v }; a=${a%%:/a *}; echo "enter the code"; [ -e "$H/refuse" ] || echo '{"tokens":{"access_token":"fake-codex"}}' > "$a/auth.json" ;;
 esac
 D
-  chmod 755 "$B/docker" "$B/curl"; }
+  chmod 755 "$B"/{docker,curl,ifconfig,ip}; }
 box() { env PATH="$B" BOX_ACCOUNTS="$H/accounts" BOX_PROJECTS="$H/projects" BOX_USAGE="$H/usage" "$@" ./box ${args[@]+"${args[@]}"}; }
 run() { args=("$@"); box; }                                   # run <arguments of box>
 with() { local v=$1; shift; args=("$@"); box "$v"; }          # with <VARIABLE=value> <arguments of box>
@@ -44,9 +44,16 @@ engine() {
   rm "$H/error"; echo 20.10.24+dfsg1 > "$H/version"; ok "an old Docker is refused" has "needs version 26" run up; echo 26.0.0 > "$H/version"; ok "version 26 is enough" run ls
 }
 net() {
-  computer net; ok "without Tailscale the link is for this computer" eval 'has "link: http://127.0.0.1:18101" run link shop && no has "Tailscale" run link shop && no has "Tailscale" run up'
-  fake_tailscale "$H" "$B"; ok "with it the link is for all devices" eval '[ "$(run link shop 2>&1)" = "link: https://fake.ts.net:18101" ] && has "https://fake.ts.net:18101" run ls'
-  jq '.Web[].Handlers["/"].Proxy = "http://127.0.0.1:5"' "$H/serve.json" > "$H/new"; mv "$H/new" "$H/serve.json"; ok "an entry of somebody else is left alone" has "link: http://127.0.0.1:18101" run link shop
+  computer net; local p=$H/projects; cp -R "$p/shop" "$p/blog"; echo 18102 > "$p/blog/port"; made() { grep "^create .* -p " "$H/log" | grep -oE -- '-p [^ ]*' | sort -u | cut -c4- | xargs; }
+  urls() { [ "$(run ls --json | jq -r '.projects[] | .address, .url' | xargs)" = "$1" ]; }
+  ok "without settings projects listen on 127.0.0.1" eval 'run up && [ "$(made)" = "127.0.0.1:18101:6768 127.0.0.1:18102:6768" ] && [ "$(run link shop 2>&1)" = "link: http://127.0.0.1:18101" ] && urls "127.0.0.1 http://127.0.0.1:18102 127.0.0.1 http://127.0.0.1:18101"'
+  : > "$H/log"; echo 8900 > "$p/shop/forward"
+  ok "BOX_LISTEN: Orca and opened ports listen there, up says so, and links and ls know it also later" eval 'has "now listens on 192.0.2.10" with BOX_LISTEN=192.0.2.10 up && [ "$(made)" = "192.0.2.10:18101:6768 192.0.2.10:18102:6768 192.0.2.10:8900:8080" ] && [ "$(run link shop 2>&1)" = "link: http://192.0.2.10:18101" ] && has "shop 8900: 192.0.2.10:8900" run port shop && has " http://192.0.2.10:18101 " run ls && urls "192.0.2.10 http://192.0.2.10:18102 192.0.2.10 http://192.0.2.10:18101"'
+  ok "another BOX_LISTEN before link changes nothing, and says what does" has "shop listens on 192.0.2.10, not on 127.0.0.1; ./box up" with BOX_LISTEN=127.0.0.1 link shop
+  : > "$H/log"; ok "a wrong address, or one that this computer does not have, is refused before anything changes" eval 'for a in localhost 300.1.1.1 1.2.3 010.0.0.1 ::1 "1.2.3.4 -v"; do has "is not an IPv4 address" with "BOX_LISTEN=$a" up || exit 1; done; has "this computer has no such address now, so nothing was changed. It has: 127.0.0.1 192.0.2.10" with BOX_LISTEN=192.0.2.1 up && [ -z "$(made)" ]'
+  ok "0.0.0.0 is never in a link; it says how to make one for other devices" eval 'with BOX_LISTEN=0.0.0.0 up && has "0.0.0.0:18101:6768" made && has "link: http://127.0.0.1:18101" run link shop && has "BOX_URL=http://" run link shop && no has "0.0.0.0" run link shop && urls "127.0.0.1 http://127.0.0.1:18102 127.0.0.1 http://127.0.0.1:18101"'
+  ok "BOX_URL is in links: with the port of each project, or with its name" eval '[ "$(with BOX_URL=https://box.example.com/ link shop 2>&1)" = "link: https://box.example.com:18101" ] && has "link: https://box.example.com:18102" with BOX_URL=https://box.example.com link blog && has "link: https://shop.example.com" with "BOX_URL=https://{name}.example.com" link shop && [ "$(with "BOX_URL=https://example.com/{name}" ls --json | jq -r ".projects[].url" | xargs)" = "https://example.com/blog https://example.com/shop" ]'
+  ok "a wrong BOX_URL is refused" eval 'for a in box.example.com ftp://x https://box.example.com:443 https://x/y "https://{name}.x y"; do has "must look like https://" with "BOX_URL=$a" link shop || exit 1; done'
 }
 spent() {      # which limits are used up, as ls --json tells it
   computer spent; local m r; m=$(date +%Y-%m) r=$H/usage/shop.$(printf shop.x | openssl dgst -sha256 -r | cut -c1-8)

@@ -42,6 +42,8 @@ usage/              what was used, and the limits
 
 每个项目里有一道防火墙，只放行代理和用 TCP 访问的公网。内网地址、别的项目和这台电脑都不通。UDP 关掉，因为它能绕过 Clash 给 Docker 的规则。容器里一个以 root 运行的程序每分钟向代理报一次流量，流量限额就靠它。
 
+项目和打开的端口监听在 `127.0.0.1`，或者主人用 `BOX_LISTEN` 指定的地址；网络上的其他东西 `box` 都不设置。建容器时，地址写进 `projects/<name>/listen`，所以链接和防火墙看的是实际的情况。监听在别的地址时，Linux 让容器看到访问者自己的地址，而不是 Docker 网络网关的地址。这时防火墙只挡同一网络里的其他容器，并且不让项目访问那个地址。
+
 项目里的用户 `dev` 没有办法变成 root，也没有内核权限。claude 和 codex 的对话记录出现以后，很快就设成只能增加。
 
 ## 磁盘和配额
@@ -80,12 +82,12 @@ Orca 只让主人新建 bot。所以项目里有一个脚本，像主人的手�
 ## 平台差异
 
 - **Mac**：Docker Desktop 在虚拟机里运行 Linux。代理在那里以 `nobody` 的身份就能读登录，因为 Docker Desktop 让谁都能读 Mac 的文件。
-- **Windows**：全部在 WSL2 的 Ubuntu 里运行，Docker 也在里面。Tailscale 和剩余空间的检查用 Windows 那边的。不用 Docker Desktop。
+- **Windows**：全部在 WSL2 的 Ubuntu 里运行，Docker 也在里面。剩余空间的检查用 Windows 那边的。不用 Docker Desktop。
 - **Linux**：和 WSL2 里是同样的代码，只是没有 Windows 那部分。还没测过。
 
 ## 测试
 
-`tests/host.sh` 测 `box` 在电脑上做的事，用替身代替 Docker 和 Tailscale，不到一分钟。`tests/run.sh` 用 Docker、假账号和假的 AI 服务测其余的。后面写上组名就只跑这几组，例如 `tests/run.sh import`：
+`tests/host.sh` 测 `box` 在电脑上做的事，用替身代替 Docker 和网络，不到一分钟。`tests/run.sh` 用 Docker、假账号和假的 AI 服务测其余的。后面写上组名就只跑这几组，例如 `tests/run.sh import`：
 
 | 组 | 测什么 |
 |---|---|

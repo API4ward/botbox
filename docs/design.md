@@ -42,6 +42,8 @@ In the project, claude, codex and opencode are locked to the proxy with settings
 
 A firewall in every project allows the proxy and the public internet over TCP. Private addresses, other projects and the host are closed. UDP is closed because it would get around a Clash rule for Docker. A program that runs as root in the container reports the traffic to the proxy once a minute, which is how the traffic limit works.
 
+Projects and opened ports listen on `127.0.0.1`, or where the owner says with `BOX_LISTEN`; `box` sets up nothing else in the network. The address is written in `projects/<name>/listen` when the container is made, so links and the firewall go by what is really there. On another address than `127.0.0.1`, Linux shows a container the visitor's own address and not that of the Docker network's gateway. The firewall then keeps out only the other containers of this network, and closes the way from projects to that address.
+
 The user in the project, `dev`, has no way to become root and no kernel rights. Conversation records of claude and codex are made append-only a moment after they appear.
 
 ## Disks and limits
@@ -80,12 +82,12 @@ The build of a package's Dockerfile gets no files of the package. They may be go
 ## Platforms
 
 - **Mac**: Docker Desktop runs Linux in a virtual machine. The proxy can read the logins as `nobody` there, because Docker Desktop lets everybody read files of the Mac.
-- **Windows**: everything runs in Ubuntu in WSL2, with Docker inside it. Tailscale and the check for free disk space use the Windows side. Docker Desktop is not used.
+- **Windows**: everything runs in Ubuntu in WSL2, with Docker inside it. The check for free disk space uses the Windows side. Docker Desktop is not used.
 - **Linux**: the same code as in WSL2, without the Windows parts. Not tested yet.
 
 ## Tests
 
-`tests/host.sh` tests what `box` does on the host, with stand-ins for Docker and Tailscale, in under a minute. `tests/run.sh` tests everything else with Docker, fake accounts and a fake AI service. With names of groups it runs only those, for example `tests/run.sh import`:
+`tests/host.sh` tests what `box` does on the host, with stand-ins for Docker and the network, in under a minute. `tests/run.sh` tests everything else with Docker, fake accounts and a fake AI service. With names of groups it runs only those, for example `tests/run.sh import`:
 
 | Group | What it tests |
 |---|---|

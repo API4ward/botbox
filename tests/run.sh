@@ -4,8 +4,8 @@
 #   tests/run.sh import              only this group, or several: projects limits disks bots import
 # What belongs in here: what would cost somebody data, a login, money or the border between projects, and that import works. Not wordings, and nothing that host.sh can test.
 # Several copies can run side by side: give each its own BOX_PREFIX, BOX_NET and BOX_PORT.
-set -uo pipefail; cd "$(dirname "$0")/.."
-export BOX_PREFIX=${BOX_PREFIX:-pbx-test} BOX_NET=${BOX_NET:-10.88.90} BOX_PORT=${BOX_PORT:-17190} BOX_SERVE=no BOX_MIRROR=${BOX_MIRROR:-cn} BOX_MEMORY=3g BOX_METER=9999
+set -uo pipefail; cd "$(dirname "$0")/.."; unset BOX_LISTEN BOX_URL
+export BOX_PREFIX=${BOX_PREFIX:-pbx-test} BOX_NET=${BOX_NET:-10.88.90} BOX_PORT=${BOX_PORT:-17190} BOX_MIRROR=${BOX_MIRROR:-cn} BOX_MEMORY=3g BOX_METER=9999
 D=$PWD P=$BOX_PREFIX; . ./platform.sh; . tests/common.sh; MOCK=$BOX_NET.3; F=$((BOX_PORT + 150))      # F: the first of the ports to forward
 
 ALL="projects limits disks bots import"; GROUPS_=" ${*:-$ALL} "; for g in $GROUPS_; do [[ " $ALL " == *" $g "* ]] || { echo "tests: no group $g; there are: $ALL" >&2; exit 1; }; done
@@ -44,6 +44,9 @@ ctrl_c() { local r=0; rm -f "$W/begun" "$W/rc"; (terminal perl -e '$SIG{INT} = "
 gone() { [ ! -d "$W/projects/$1" ] && no docker volume inspect "$P-$1" && [ -z "$(docker ps -aq --filter "volume=$P-$1")" ]; }
 reach() { dev "$1" "timeout 5 bash -c 'exec 3<>/dev/tcp/$2/$3'"; }
 
+serve() { dev a 'mkdir -p /tmp/www; echo served > /tmp/www/index.html'; docker exec -d -u dev "$P-a" python3 -m http.server -b 127.0.0.1 -d /tmp/www "$F"; }      # a service on port $F in project a, until its container is replaced
+site() { curl -sm5 "http://${1:-127.0.0.1}:$F/" | grep served; }
+visit() { docker exec "$P-mock" timeout 5 bash -c "exec 3<>/dev/tcp/$1"; }      # from a neighbour in the same network; the mock has no firewall of its own
 asks() { dev "$1" "curl -sm5 -o /dev/null http://$2:$3/"; }      # needs an answer, because Clash's fake-IP opens a connection to any name
 begun() { local i; for i in $(seq 200); do [ ! -e "$W/projects/$1/unfinished" ] || break; sleep 0.1; done; sleep 0.5; }      # until "add" creates project $1
 blocked() { local b; b=$(./box ls --json | jq -r --arg p "$1" '.projects[] | select(.name == $p).blocked | join(" ")'); [ "$b" = "$2" ] || { echo "blocked in $1: $b"; return 1; }; }      # blocked <project> <limits>: as ls --json says
@@ -71,7 +74,7 @@ projects() {
   printf 'bare.git\nsub\nro\n.claude\n' > .git/info/exclude && mkdir -p ro/1 ro/2 ro/3 && touch ro/1/f ro/2/f ro/3/f && chmod 555 ro/? && chmod -R a-w .git)
   ok "add from a folder prints a link" has "web-index.html#" ./box add a "$W/src" &
   ok "add an empty project at the same moment" has "web-index.html#" ./box add b & wait
-  files & { locks; network; accounts; backups; } & wait; }
+  files & { locks; network; accounts; backups; } & wait; listens; }
 files() {
   ok "files belong to dev, no login came along" dev a 'cd ~/project && test -z "$(find . ! -user dev)" && test -f "a file" && test -f ro/3/f && test -w .git/config && git status --short | wc -l | grep -qx 0 && ! grep -r TOPSECRET ~ &&
     test "$(git remote -v | grep fetch | cut -f2)" = "$(printf "https://example.com/%s (fetch)\n" x.git y.git; echo "ssh://git@example.com/z.git (fetch)")" && git -C bare.git log --oneline'
@@ -86,10 +89,17 @@ files() {
     for f in $r; do rm -f $f; mv $f /tmp/x; : > $f; truncate -s0 $f; sed -i d $f; cp /dev/null $f; chattr -a $f; done
     rm -rf .claude/projects .codex/sessions; mv .claude c; mv .codex x; mv .claude/projects p; mv .claude/projects/* /tmp/; mv .codex/sessions/2* /tmp/
     sha256sum -c --quiet /tmp/sums'
-  site() { curl -sm5 "http://127.0.0.1:$F/" | grep served; }
-  dev a 'mkdir /tmp/www; echo served > /tmp/www/index.html'; docker exec -d -u dev "$P-a" python3 -m http.server -b 127.0.0.1 -d /tmp/www "$F"
+  serve
   ok "a forwarded port is open for this computer only" eval './box port a "$F" && soon site && docker port "$P-a.$F" | grep -qx "8080/tcp -> 127.0.0.1:$F" && no reach b "$P-a.$F" 8080 && no asks b host.docker.internal "$F"'
   ./box port a "$F" off >/dev/null; ok "and off closes it" eval 'no site && no docker inspect "$P-a.$F"'
+}
+listens() {      # on another address than 127.0.0.1, where visitors come with their own address
+  local a pa; a=$(addresses | grep -vE "^(127\.|10\.255\.255\.254|${BOX_NET//./\\.}\.)" | head -1); pa=$(cat "$W/projects/a/port"); [ -n "$a" ] || { echo "SKIP  this computer has only 127.0.0.1"; return; }
+  guest() { docker run --rm --network bridge --entrypoint curl "$P" -sm5 "http://$a:$1/"; }      # a visitor that is neither this computer nor a project
+  ./box port a "$F" >/dev/null; ok "BOX_LISTEN: up moves Orca and the open port there" eval 'BOX_LISTEN=$a ./box up && serve && curl -fsm5 -o /dev/null "http://$a:$pa/web-index.html" && soon site "$a" && no curl -sm5 "http://127.0.0.1:$pa/" && no site && has "http://$a:$pa/web-index.html#" ./box link a'
+  ok "others can visit, the project's neighbours cannot, and it still reaches nothing private" eval 'guest "$pa" | grep -i "<html" && guest "$F" | grep served && no visit "$P-a/6768" && no docker exec "$P-mock" curl -sm5 "http://$P-a.$F:8080/" && no asks b "$a" "$pa" && no asks b "$a" "$F" && dev b "curl -fsm9 -o /dev/null https://www.baidu.com"'
+  ok "0.0.0.0: everywhere, and the internet still works" eval 'BOX_LISTEN=0.0.0.0 ./box up && serve && soon site "$a" && site && for i in 127.0.0.1 "$a"; do curl -fsm5 -o /dev/null "http://$i:$pa/web-index.html" || exit 1; done && no visit "$P-a/6768" && no asks b "$a" "$pa" && dev b "curl -fsm9 -o /dev/null https://www.baidu.com"'
+  ok "without BOX_LISTEN up goes back to 127.0.0.1" eval './box up && serve && answers a && soon site && no site "$a" && no curl -sm5 "http://$a:$pa/" && dev b "test -d ~/project"'; ./box port a "$F" off >/dev/null
 }
 locks() {
   ok "programs and settings cannot be changed, and nobody can sign in" dev b 'for f in /usr/local/bin/claude /usr/local/bin/codex /usr/local/bin/opencode /opt/opencode/opencode /etc/opencode/opencode.json /run/box/opencode.json $(readlink -f /usr/local/bin/claude) /etc/claude-code/managed-settings.json /etc/codex/requirements.toml; do ! rm -f $f && ! sh -c "echo x >> $f" || exit 1; done
@@ -104,9 +114,8 @@ locks() {
 }
 network() {
   ok "internet works" dev b 'for u in registry.npmmirror.com/react mirrors.aliyun.com www.baidu.com; do ! curl -fsm9 -o /dev/null https://$u || exit 0; done; exit 1'
-  closed_to_b() { local x port; port=$(cat "$W/projects/a/port"); for x in "$P-a 6768" "$BOX_NET.1 $port" "$MOCK 8000" "192.168.65.1 3128" "100.100.100.100 53" "169.254.169.254 80"; do no reach b $x || { echo "open: $x"; return 1; }; done; no asks b host.docker.internal "$port"; }
+  closed_to_b() { local x port; port=$(cat "$W/projects/a/port"); for x in "$P-a 6768" "$BOX_NET.1 $port" "$MOCK 8000" "192.168.65.1 3128" "100.100.100.200 80" "169.254.169.254 80"; do no reach b $x || { echo "open: $x"; return 1; }; done; no asks b host.docker.internal "$port"; }
   ok "a project reaches no other project, no private address and not this computer" closed_to_b
-  visit() { docker exec "$P-mock" timeout 5 bash -c "exec 3<>/dev/tcp/$1"; }      # the mock has no firewall of its own
   ok "it takes no visits from its neighbours" eval 'visit "$BOX_NET.2/8080" && no visit "$P-a/6768"'
   ok "allow opens one address, for one project" eval './box allow b "$MOCK:8000" && reach b "$MOCK" 8000 && no reach a "$MOCK" 8000'
 }

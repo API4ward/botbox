@@ -6,7 +6,7 @@ Projects are isolated from each other and from your computer. Bots inside one pr
 
 ## Protected
 
-- A project cannot reach other projects, this computer, your local network or your Tailscale network. It can reach the public internet over TCP. You open single private addresses with `./box allow`.
+- A project cannot reach other projects, this computer, your local network or your VPN. It can reach the public internet over TCP. You open single private addresses with `./box allow`.
 - Real tokens and API keys never enter a project. Programs in a project cannot change claude, codex, opencode, their locked settings or their login.
 - Existing conversation records of claude and codex can only grow. Nothing in the project can change, delete or move them.
 - A project cannot use more memory, CPU or disk than its limits. Limits on tokens, cost and traffic are kept outside the project.
@@ -14,6 +14,7 @@ Projects are isolated from each other and from your computer. Bots inside one pr
 ## Not protected
 
 - **Clash.** Without the rule [below](#the-clash-rule), a project can use a public domain name to get back to this computer and your local network. It can then also open the web ports of other projects and ports opened with `./box port`.
+- **What you open with `BOX_LISTEN`.** Whoever reaches that address sees Orca's page, which needs a link to get in, and the ports of `./box port`, which have only the login that the service has. With `0.0.0.0` on a computer with a public address, a project can also reach the other projects through that address; give one address instead, which is closed to projects.
 - **Everything in the project.** The AI in a project can read and write all of it and send it to the internet, including `.env`, the values from `env.yaml` and a GitHub login you made inside.
 - **opencode conversations.** They are in one database file (`~/.local/share/opencode/opencode.db`) that cannot be made append-only, so the AI can change or delete them.
 - **Gaps in the records.** Made-up content can be added to a record. A new record is locked after about a second. Running claude or codex with another settings folder, or with an option not to save, leaves no record.

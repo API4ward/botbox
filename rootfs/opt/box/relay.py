@@ -32,8 +32,10 @@ async def join(reader, writer, connect):
 
 
 async def to_project(reader, writer):
-    if writer.get_extra_info("peername")[0] != os.environ["GATEWAY"]:
-        raise ConnectionRefusedError     # a neighbour, not the host
+    peer, gate = writer.get_extra_info("peername")[0], os.environ["GATEWAY"]
+    # As in firewall: the host, or if it listens on more than 127.0.0.1 everybody but the neighbours.
+    if peer != gate and (os.environ["LISTEN"].startswith("127.") or peer.rsplit(".", 1)[0] == gate.rsplit(".", 1)[0]):
+        raise ConnectionRefusedError
     there = await asyncio.open_unix_connection(SOCKET)
     there[1].write(int(PORT).to_bytes(2, "big"))
     return there

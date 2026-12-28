@@ -43,7 +43,7 @@ E
   ok "it may ask only the bots that the owner writes in may-ask.txt" inside <<'E'
 echo Seller >> $W/may-ask.txt; c=$(new); say $c "CALL[bots_list_bots {}]"; hears $c Seller; no grep Private <<< "$(chat $c)"; say $c "ASK[Private: hi]"; hears $c "no such bot"
 E
-  # What sell-bots adds to its bots: a server "customer". Without it the waiter is as above: the answer is its last message.
+  # A package can give its bots a server of its own, here "customer". Without it the waiter is as above: the answer is its last message.
   docker exec -i -u dev "$P-f" sh -c 'cat > ~/customer.js' <<'E'
 require("readline").createInterface({ input: process.stdin }).on("line", l => { const { id, method, params: p } = JSON.parse(l), tool = name => ({ name, description: name, inputSchema: { type: "object", properties: { text: { type: "string" } } } });
   if (method === "tools/call") require("fs").appendFileSync(process.env.HOME + "/sent", p.name + " " + p.arguments.text + "\n");

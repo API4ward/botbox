@@ -11,9 +11,17 @@
 
 - `add`、`import` 和 `link` 打印两个链接：`https://` 或 `http://` 的用浏览器打开，`orca://` 的给 Orca 桌面应用，用一个就行。每个链接只能用一次，等于密码。以后同一个浏览器直接开 `./box ls` 里的地址。
 - 链接打开这个项目的 Orca，里面的东西都能看到。
-- 不做别的设置，链接在这台电脑上打开。要在别的设备上打开，有两个办法，都是可选的：
-  - **SSH**：在那台设备上运行 `ssh -L 18101:127.0.0.1:18101 <这台电脑>`，再在那里打开 `http://127.0.0.1:18101` 的链接。端口在 `./box ls` 里。这台电脑上有 Tailscale 时，用 `BOX_SERVE=no ./box link shop` 打印这个链接。
-  - **Tailscale**：这台电脑上有它，`box` 就会用，链接在你别的 Tailscale 设备上也能打开。要先在 Tailscale 网页的 DNS 页打开 MagicDNS 和 HTTPS。第一次 Tailscale 可能要你批准，`box` 会打印批准的网址。设了 `BOX_SERVE=no`，`box` 就不用 Tailscale。
+- 不做设置，链接只能在这台电脑上打开。要给别的设备用，项目监听在哪、链接里写什么由你定，用两个[设置](#设置)：
+
+| 你想要 | 怎么做 |
+|---|---|
+| 什么都不开放，偶尔在别的设备上用 | 在那台设备上运行 `ssh -L 18101:127.0.0.1:18101 <这台电脑>`，再在那里打开 `http://127.0.0.1:18101` 的链接。端口在 `./box ls` 里 |
+| 局域网或 VPN | `export BOX_LISTEN=192.168.1.5`，写这台电脑的一个地址，再运行 `./box up`。链接就是 `http://192.168.1.5:18101` |
+| 这台电脑的所有网络 | `export BOX_LISTEN=0.0.0.0` 和 `export BOX_URL=http://192.168.1.5`，再运行 `./box up`。不设 `BOX_URL`，链接是给这台电脑用的 |
+| HTTPS 或域名，经过你自己的反向代理或隧道 | `export BOX_URL=https://box.example.com`。你的代理把那里的 18101 端口转到 `http://127.0.0.1:18101`，每个项目都这样。或者 `export BOX_URL='https://{name}.example.com'`，每个项目用一个名字，不用端口 |
+
+- `box` 不改你的网络、防火墙和代理。代理还要能转发 WebSocket。
+- 用普通的 `http`，Orca 也能配对和使用，它的连接自己加密，但浏览器加载的网页本身没有加密。不在这台电脑上的 `http` 网页，浏览器会关掉一些功能：麦克风、用按钮读剪贴板、通知。在信不过的网络上，用 HTTPS、VPN 或 SSH。
 
 ## 新建项目
 
@@ -36,7 +44,7 @@
 - 要推送到 GitHub，在项目的 Orca 终端里运行 `gh auth login`，只对这一个项目有效。用一个只能访问这一个仓库的 GitHub token 更安全。
 - `./box apt shop postgresql-client` 装 Ubuntu 软件，会重启项目。不要了就从 `projects/<name>/apt` 里删掉，再运行 `./box up`。
 - 装好了 pnpm、中文和 emoji 字体，还有 Playwright 1.66.1 用的 Chromium（`channel: "chrome"` 也是它），以及处理 PDF 的 `pdftotext`、`pdfinfo` 和 `pdftoppm`。别的 Playwright 版本，运行 `npx playwright install chromium`。直接运行 Chromium 要加 `--no-sandbox`。
-- `./box allow shop 100.64.0.10:3306` 允许项目访问一个内网地址，末尾加 `off` 是取消。
+- `./box allow shop 192.168.1.20:3306` 允许项目访问一个内网地址，末尾加 `off` 是取消。
 - Orca 插件在项目里用 `orca plugin` 管理。后台程序和钩子能用，面板不显示。插件能做项目里 AI 能做的一切，只装信得过的。
 - 用 `./box add` 建的项目，有了 opencode 登录就会有一个叫 `waiter` 的 bot，它接待来访者，去问别的 bot。`./box bot shop` 列出模版，`./box bot shop waiter` 在运行着的项目里建它。只想让它问其中几个 bot，就把名字写进 `~/.orca/bots/waiter/may-ask.txt`，一行一个。
 - 在网页里，新 bot 默认用 claude，没有就用 codex，哪怕只有 opencode 登录。每个浏览器在 Settings → Agents → Default agent 里选一次 OpenCode，或者新建 bot 时单独选。
@@ -104,9 +112,9 @@
 ```
 
 - 项目里的服务平时只有项目里面能访问，所以几个项目可以用同一个端口。包里的 `ports` 不会打开端口，只有 `./box port` 会。
-- 打开以后，项目里 8900 端口上的服务，在这台电脑上是 `127.0.0.1:8900`。用 Tailscale 的话，在你的 Tailscale 设备上是列出来的地址。局域网、公网和别的项目都进不来。
+- 打开以后，项目里 8900 端口上的服务，在这台电脑上是 `127.0.0.1:8900`。设了 [`BOX_LISTEN`](#设置)，就改在那个地址上，能连到那个地址的人都能连到这个服务；服务自己不要登录，就没有登录。别的项目进不来。
 - 服务只听 127.0.0.1 就行。开和关都不重启。设置一直保留，直到 `off` 或 `./box rm`。
-- 转发的是原样的 TCP，所以服务看得到输入的域名。没有另外加 HTTPS。
+- 转发的是原样的 TCP，所以服务看得到输入的域名。没有另外加 HTTPS，`BOX_URL` 在这里也不起作用。
 - 两边端口号相同，从 1024 起。已经在用的端口和 18101 到 18200（给 Orca 的）会拒绝。
 - 从备份恢复的项目没有打开的端口。这些访问不算进项目的流量限额。
 
@@ -115,11 +123,11 @@
 `./box ls --json` 打印一个 JSON 对象，以后可能增加字段。
 
 ```
-{"projects":[{"name":"shop","state":"running","address":"127.0.0.1","port":18101,"url":"https://host.example.ts.net:18101","blocked":[]}]}
+{"projects":[{"name":"shop","state":"running","address":"127.0.0.1","port":18101,"url":"http://127.0.0.1:18101","blocked":[]}]}
 ```
 
 - `state` 有：`running`（Orca 已应答）、`starting`（容器在运行，Orca 还没应答）、`stopped`（你停的）、`exited`（意外停的或容器不见了，`./box up` 能修好）、`unfinished`（正在新建，或建到一半断了）。备份、升级和改磁盘时，可能短暂显示 `exited`。
-- `address` 和 `port` 是在这台电脑上用的。`url` 是用 Tailscale 时在你别的设备上用的，不含配对码；没有就是 `null`。它是上次确认的，所以 Tailscale 关掉时还在。
+- `address` 和 `port` 是这台电脑访问项目用的。`url` 是链接里的地址，不含配对码。运行它的程序要有和你一样的 `BOX_URL`，否则拿到的是没有它时的地址。
 - `blocked` 是这个月已经用完、正在拦着的限额，名字和 `./box limit` 里的一样：`claude`、`codex`、`opencode`、`traffic`、`cost`。比如 `["cost"]`，没有就是 `[]`。
 - 没有项目时列表是空的。Docker 没应答时，退出码不是 0，标准输出是空的。
 - 很快，可以每几秒运行一次，也不等别的命令。不含链接、密钥和账号。新建项目时，`port` 可能有一瞬间是 `null`。
@@ -148,7 +156,6 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 |---|---|---|---|
 | Docker | Docker Desktop | WSL2 的 Ubuntu 里的 Docker | Docker Engine |
 | 处理器 | Apple 芯片；Intel 没测过 | x86 | x86 或 arm64；还没测过 |
-| Tailscale（可选） | Mac 应用 | Windows 里的那个 | 系统自带的 |
 | 重启以后 | 登录，打开 Docker Desktop | 登录，要有东西启动 WSL | 自己恢复 |
 
 登录在 `accounts/` 里，它可以是指向别处的软链接；也可以用 `BOX_ACCOUNTS` 换一个文件夹。
@@ -161,22 +168,25 @@ for d, _, fs in os.walk(os.path.expanduser("~")):
 
 - 登录 Windows 以后，要有东西启动 WSL。在任务计划程序里建一个登录时运行的任务，它也让 WSL 一直开着：`wsl.exe -d Ubuntu -u root -- sleep infinity`。笔记本要去掉“只有使用交流电源时才启动”。运行过 `wsl --shutdown` 以后，打开一次 Ubuntu。
 - 整个 Ubuntu 是 Windows 盘上的一个文件，用到时变大，不会变小，Ubuntu 里显示的剩余空间不准。Windows 盘剩不到 10 GB 时 `box` 会警告。它看的是 C 盘；别的盘就设 `BOX_DRIVE=/mnt/d`。
-- Windows 里有 Tailscale 时，`box` 用的就是它，只改自己的端口。
+- `BOX_LISTEN` 写的是 Ubuntu 的地址，不是 Windows 的，除非 WSL 用镜像网络模式。Windows 自己总能访问 `127.0.0.1`。要给别的设备用，就在 Windows 里转发端口或运行反向代理，再设 `BOX_URL`。
 
 ### Linux
 
 - Debian 12 自带的 Docker 太旧。在它和别的发行版上，从 https://docs.docker.com/engine/install/ 装 Docker。
-- 要用 Tailscale，先运行一次 `sudo tailscale set --operator=$USER`。
+- Docker 开放的端口在 `ufw` 的规则之前就通了。服务器有公网地址时，`BOX_LISTEN=0.0.0.0` 会把项目开放到公网。
 - 服务器没有屏幕时，在自己的电脑上[通过 SSH](#链接) 打开链接。
 - rootless Docker、Podman 和开了用户命名空间的 Docker 不能用，因为磁盘上限要真正的挂载。
 
 ## 设置
 
-写在命令前面，如 `BOX_SERVE=no ./box up`；要长期用，就把 `export BOX_SERVE=no` 写进 `~/.profile`。
+写在命令前面，如 `BOX_MIRROR=cn ./box up`；要长期用，就把 `export BOX_MIRROR=cn` 写进 `~/.profile`。
 
 | 设置 | 意思 |
 |---|---|
-| `BOX_SERVE=no` | 不用 Tailscale |
+| `BOX_LISTEN` | Orca 和 `./box port` 的端口在这台电脑的哪个 IPv4 地址上监听；不设是 `127.0.0.1`，`0.0.0.0` 是所有地址。建容器时生效：改了以后运行 `./box up`，并一直设着，因为下次不带它运行 `./box up` 会回到 `127.0.0.1` |
+| `BOX_URL` | 链接里不写上面的地址，改写这个：`https://box.example.com`，后面加每个项目的端口；或 `https://{name}.example.com`，换成项目的名字。马上生效 |
 | `BOX_MIRROR=cn` 或 `official` | 从中国的镜像站或官方源下载程序。不设的话，`box` 自己测一次哪边快，下载连着失败两次就换另一边。Docker Hub 和 GitHub 总是要能连上 |
 | `BOX_DRIVE=/mnt/d` | Ubuntu 所在的 Windows 盘 |
 | `BOX_MEMORY`, `BOX_CPUS`, `BOX_DISK`, `BOX_COST`, `BOX_TRAFFIC` | 新项目的上限，例如 `8g`, `2`, `30g`, `200`, `50g` |
+
+`BOX_LISTEN` 的地址如果在 Docker 启动以后才有，比如 VPN 的，电脑重启后要运行一次 `./box up`。
